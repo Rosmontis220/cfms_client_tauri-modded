@@ -13,6 +13,7 @@ import { isDocumentAccessDenied } from '#lib/api/server-errors.ts';
 import { browserPreviewMode, isTauriRuntime } from '#lib/tauri-runtime.ts';
 import { rebaseFileAutoCheckSchedule, type ExtensionCheckHistoryRecord, type FileAutoCheckReport } from '#lib/file-auto-check.ts';
 import { deniedDocuments } from '#lib/denied-documents.svelte.ts';
+import { EFFECTIVE_OP, hasEffectiveOp } from '#lib/features/access/effective-permissions.ts';
 import {
   DENIED_FOLDER_MARKER_FILENAME,
   EMPTY_FOLDER_MARKER_FILENAME,
@@ -375,6 +376,35 @@ class FileUpdateTracker {
   // =========================================================================
 
   /**
+   * Decide whether one listed document can be fetched, without downloading it.
+   *
+   * The listing's `effective_mask` is authoritative when present (protocol 32):
+   * it is the same mask the server evaluates for the download, and the answer
+   * costs no round trip. Only servers that do not publish masks fall back to
+   * the info probe, and there it is limited to re-testing an existing record —
+   * see the comment at the call site for why a first-sight refusal is not
+   * trusted.
+   */
+  private async decideDocumentAccess(
+    doc: ServerDocumentEntry,
+    previousStatus: 'accessible' | 'denied' | undefined,
+  ): Promise<'accessible' | 'denied' | 'unknown'> {
+    if (typeof doc.effective_mask === 'number') {
+      return hasEffectiveOp(doc.effective_mask, EFFECTIVE_OP.READ_CONTENT)
+        ? 'accessible'
+        : 'denied';
+    }
+    const probed = await deniedDocuments.probeDocumentAccessState(doc.id);
+    if (probed !== 'denied') return probed;
+    // A first refusal is not taken at face value — see the comment at the call
+    // site. It is trusted only when this document has history behind it: it is
+    // already on record as refused, or the previous check could read it, which
+    // makes this a revocation rather than a first impression.
+    const known = deniedDocuments.isDenied(doc.id) || previousStatus === 'accessible';
+    return known ? 'denied' : 'unknown';
+  }
+
+  /**
    * Recursively walk the directory tree starting from `dirId` (null = root).
    *
    * Each level is checked two ways:
@@ -499,14 +529,20 @@ class FileUpdateTracker {
           const path = makeDownloadPath([...pathParts, state.doc.title]);
           const itemId = `document:${state.doc.id}`;
           const previous = this.knownAccessState(itemId);
-          // Asking costs one metadata round trip and answers with the same
-          // access rule that would block the download, so a refused document is
-          // never offered as an update — not even the first time it is seen.
-          // The answer is re-taken on every check, so restored access is picked
-          // up on its own; nothing is excluded for good. This is cheaper than
-          // the download it replaces, so it needs no pacing of its own: the
-          // per-directory delay already paced the walk.
-          const access = await deniedDocuments.probeDocumentAccessState(state.doc.id);
+          // Protocol 32 listings carry `effective_mask`, which answers this
+          // outright: a document whose mask lacks READ_CONTENT is the same one
+          // the download would refuse, and reading the mask costs nothing.
+          //
+          // Without a mask (protocol ≤ 31) the only signal left is an info
+          // round trip, and it is *not* interchangeable with the download rule:
+          // a server that answers `core.document.info.get` with a refusal for
+          // every document would otherwise take the whole library out of the
+          // check and report every file as "no permission". The first refusal
+          // of a document is therefore not trusted on its own; a download that
+          // really fails records it at that point (`deniedDocuments.mark` in
+          // the sync and download paths), and from then on the probe re-tests
+          // that record on every check.
+          const access = await this.decideDocumentAccess(state.doc, previous?.status);
           if (access !== 'denied') {
             if (access === 'accessible') {
               deniedDocuments.clear(state.doc.id);

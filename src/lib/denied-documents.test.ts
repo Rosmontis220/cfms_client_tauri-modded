@@ -6,7 +6,7 @@ vi.mock('#lib/api/files.ts', () => files);
 
 import { deniedDocuments } from './denied-documents.svelte';
 
-const KEY_PREFIX = 'cfms:denied-documents:v1';
+const KEY_PREFIX = 'cfms:denied-documents:v2';
 
 function scopeFor(serverAddress: string, username: string) {
   return { serverAddress, username };

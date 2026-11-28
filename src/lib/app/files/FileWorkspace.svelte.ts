@@ -159,6 +159,12 @@ export type DirectoryLoadPhase = 'idle' | 'initial-loading' | 'loading-more' | '
 export type DirectoryAccessDeniedState = {
   folderId: string | null;
   returnNavigation: DirectoryNavigationSnapshot;
+  /**
+   * The server's own words for the refusal, when it gave any. A directory page
+   * that only says "you have no permission" leaves the user with nothing to act
+   * on — the refusal code and message are what tell them *why*.
+   */
+  detail: string | null;
 };
 
 export type DirectoryRefreshTarget = FilePreferenceScope & { folderId: string | null };
@@ -774,7 +780,11 @@ export function createFileWorkspace() {
       directoryGeneration = directoryLoader.invalidate();
       clearRefreshErrorNotification();
       clearSelection();
-      showDirectoryAccessDenied(folderId, activeDirectoryReturnNavigation ?? captureDirectoryNavigation());
+      showDirectoryAccessDenied(
+        folderId,
+        activeDirectoryReturnNavigation ?? captureDirectoryNavigation(),
+        formatDirectoryLoadError(cause),
+      );
       return;
     }
     clearRefreshErrorNotification();
@@ -959,6 +969,7 @@ export function createFileWorkspace() {
       showDirectoryAccessDenied(
         currentFolderId,
         activeDirectoryReturnNavigation ?? captureDirectoryNavigation(),
+        formatUserFacingError(result.error),
       );
       return;
     }
@@ -991,6 +1002,7 @@ export function createFileWorkspace() {
   function showDirectoryAccessDenied(
     folderId: string | null,
     returnNavigation: DirectoryNavigationSnapshot,
+    detail: string | null = null,
   ) {
     currentFolderId = normalizeDirectoryId(folderId);
     folders = [];
@@ -1002,7 +1014,7 @@ export function createFileWorkspace() {
     directoryNextCursor = null;
     directoryLoadPhase = 'idle';
     loading = false;
-    directoryAccessDenied = { folderId: currentFolderId, returnNavigation };
+    directoryAccessDenied = { folderId: currentFolderId, returnNavigation, detail };
   }
 
   async function loadDirectory(
@@ -1086,7 +1098,7 @@ export function createFileWorkspace() {
       directoryLoadError = formatDirectoryLoadError(e);
       directoryLoadPhase = 'partial-error';
       if (isAccessDeniedError(e)) {
-        showDirectoryAccessDenied(normalizedFolderId, deniedReturnNavigation);
+        showDirectoryAccessDenied(normalizedFolderId, deniedReturnNavigation, directoryLoadError);
       } else {
         error = directoryLoadError;
       }
@@ -4075,6 +4087,8 @@ export function createFileWorkspace() {
     set detailsOpen(value) { detailsOpen = value; },
     get directoryAccessDenied() { return directoryAccessDenied; },
     set directoryAccessDenied(value) { directoryAccessDenied = value; },
+    /** The server's own refusal text for the current denied directory, if any. */
+    get directoryAccessDeniedDetail() { return directoryAccessDenied?.detail ?? null; },
     get directoryLoadPhase() { return directoryLoadPhase; },
     set directoryLoadPhase(value) { directoryLoadPhase = value; },
     get directorySearchPlaceholder() { return directorySearchPlaceholder; },

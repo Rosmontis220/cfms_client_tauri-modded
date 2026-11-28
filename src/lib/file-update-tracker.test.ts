@@ -336,7 +336,13 @@ describe('what a check reports', () => {
   it('counts an undownloadable document separately from the updates', async () => {
     // The whole point: a file the server refuses is not something the user can
     // confirm, so leaving it in "needs update" left one phantom entry forever.
-    // Nothing is recorded yet — the very first check has to get this right.
+    //
+    // A refusal is established by the download that actually failed — the sync
+    // records it there — and the check re-tests that record instead of waving
+    // the document through. A first-sight brush-off from the info probe is not
+    // enough on its own: a server that refuses that call for every document
+    // would otherwise hide the entire library behind one "no permission".
+    deniedDocuments.mark({ docId: 'locked', path: 'locked.txt' });
     const listFn = serve([
       { id: 'fresh', title: 'fresh.txt', state: {} },
       { id: 'locked', title: 'locked.txt', state: {} },
@@ -358,6 +364,24 @@ describe('what a check reports', () => {
     // The stand-in is what the user sees in place of the file they cannot have,
     // and since the check never queues it, the check has to write it.
     expect(placeholders.ensureDownloadPlaceholder).toHaveBeenCalledWith('locked.txt');
+  });
+
+  it('offers a document the info probe refuses before anything is known about it', async () => {
+    // The failure this guards against: a server that answers
+    // `core.document.info.get` with a refusal for every document used to make
+    // the check report the whole library as "no permission". The first refusal
+    // therefore has to be inconclusive, not final.
+    const listFn = serve([{ id: 'd1', title: 'a.txt', state: {} }]);
+    files.getDocumentInfo.mockRejectedValue(new Error('Server returned 403: access denied'));
+
+    const result = await fileUpdateTracker.recursiveCheck(listFn, null, 3, 0);
+
+    expect(result).toMatchObject({ outdated: 1, denied: 0 });
+    expect(deniedDocuments.isDenied('d1')).toBe(false);
+    expect(fileUpdateTracker.checkHistory.at(-1)?.items).toContainEqual(
+      expect.objectContaining({ id: 'd1', kind: 'unverifiable' }),
+    );
+    expect(placeholders.ensureDownloadPlaceholder).not.toHaveBeenCalled();
   });
 
   it('leaves the local tree alone for a document it can read', async () => {
@@ -418,6 +442,9 @@ describe('what a check reports', () => {
     const scope = scopeFor('wss://unknown.example', 'transition');
     fileUpdateTracker.useAccountScope(scope);
     deniedDocuments.useAccountScope(scope);
+    // The refusal has to be on record (a download failed) before the probe's
+    // answer is taken as final — see `decideDocumentAccess`.
+    deniedDocuments.mark({ docId: 'd1', path: 'report.txt' });
     const listFn = serve([{
       id: 'd1',
       title: 'report.txt',

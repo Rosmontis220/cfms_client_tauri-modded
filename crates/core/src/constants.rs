@@ -72,6 +72,15 @@ pub fn normalize_min_protocol_version_override(raw: Option<u32>) -> Option<u32> 
 /// Maximum CACL DACL source text length accepted by the server (`DACL_SOURCE_MAX_LENGTH`).
 pub const DACL_SOURCE_MAX_LENGTH: usize = 65_536;
 
+/// Protocol 32 CEP-0002 effective-mask bits the client has to evaluate itself.
+///
+/// Offsets match `cacl_compiler.AtomicOp`; the frontend table lives in
+/// `src/lib/features/access/effective-permissions.ts` and must stay in sync.
+pub mod effective_op {
+    /// Read a node's current content — the bit that decides a download.
+    pub const READ_CONTENT: u32 = 0x0000_0010;
+}
+
 /// Protocol 25 conclusion codes returned when a file task cannot be claimed.
 pub mod file_task_claim_code {
     pub const INVALID: u32 = 46_000;

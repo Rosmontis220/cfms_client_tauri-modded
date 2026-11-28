@@ -19,7 +19,11 @@
 import { getDocumentInfo } from '#lib/api/files.ts';
 import { isDocumentAccessDenied } from '#lib/api/server-errors.ts';
 
-const KEY_PREFIX = 'cfms:denied-documents:v1';
+// `v2`: the previous revision trusted a single `core.document.info.get`
+// refusal, so a server that refuses that call for every document stamped the
+// whole library as denied. The rule that reads these records is stricter now,
+// and the records written by the old one must not survive the change.
+const KEY_PREFIX = 'cfms:denied-documents:v2';
 
 export interface DeniedDocumentScope {
   serverAddress: string | null | undefined;

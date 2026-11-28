@@ -726,20 +726,25 @@ async fn perform_check(
                 continue;
             }
 
-            // A refused document is not an update: report it as denied instead of
-            // offering the user a download that will fail. The answer is taken
-            // fresh every time, so restored access is picked up on its own.
-            if let Err(error) = probe_document_access(app, &document.id).await {
-                if is_document_access_denied(&error) {
-                    report.denied += 1;
-                    report.denied_items.push(FileAutoCheckDeniedItem {
-                        id: document.id.clone(),
-                        title: document.title.clone(),
-                        path,
-                    });
-                    continue;
-                }
-                tracing::debug!("Access probe for {} failed: {error}", document.title);
+            // A published mask is the same value the server judges the download
+            // by, so it settles this without a round trip.
+            //
+            // Without one there is no reliable signal. An info probe refuses
+            // every document on servers that do not expose
+            // `core.document.info.get` to this account, which used to report the
+            // whole library as "no permission" — so a refusal is discovered
+            // where it really happens: on the download below.
+            if document
+                .effective_mask
+                .is_some_and(|mask| mask & cfms_core::constants::effective_op::READ_CONTENT == 0)
+            {
+                report.denied += 1;
+                report.denied_items.push(FileAutoCheckDeniedItem {
+                    id: document.id.clone(),
+                    title: document.title.clone(),
+                    path,
+                });
+                continue;
             }
 
             report.items.push(FileAutoCheckItem {
@@ -954,18 +959,6 @@ fn delete_stale_files(download_root: &Path, paths: &[String]) -> Result<u32, Str
 /// Pacing pause between directory listings.
 async fn sleep_between_listings() {
     tokio::time::sleep(Duration::from_millis(DIRECTORY_DELAY_MS)).await;
-}
-
-/// Ask the server whether one document is readable, without downloading it.
-async fn probe_document_access(app: &AppHandle, document_id: &str) -> Result<(), String> {
-    let state = app.state::<AppHandleState>();
-    crate::commands::server_action_json(
-        &state,
-        "get_document_info",
-        serde_json::json!({ "document_id": document_id }),
-    )
-    .await
-    .map(|_| ())
 }
 
 /// Queue the downloads a check found, honouring the configured overwrite

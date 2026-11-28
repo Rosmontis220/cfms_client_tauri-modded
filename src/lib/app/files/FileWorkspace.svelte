@@ -235,6 +235,9 @@
       <AccessDeniedNotice
         title={$t('files.directoryAccessDeniedTitle')}
         description={$t('files.directoryAccessDeniedDescription')}
+        details={workspace.directoryAccessDeniedDetail
+          ? [{ label: $t('files.permissionServerSaid'), value: workspace.directoryAccessDeniedDetail }]
+          : []}
         actionLabel={$t('files.returnToPreviousDirectory')}
         onAction={workspace.handleReturnFromDeniedDirectory}
       />
