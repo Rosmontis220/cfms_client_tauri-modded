@@ -101,7 +101,12 @@ import {
 import {
   createServerSearchController,
 } from '#lib/features/files/server-search-controller.svelte.ts';
-import { isAccessDeniedError, serverErrorStatus } from '#lib/api/server-errors.ts';
+import {
+  isAccessDeniedError,
+  serverErrorData,
+  serverErrorMessage,
+  serverErrorStatus,
+} from '#lib/api/server-errors.ts';
 import {
   FILE_SHORTCUTS,
   isFindShortcut,
@@ -134,6 +139,7 @@ import { notificationStore } from "#lib/shared/notifications/notifications.svelt
 import { serverStateStore } from "#lib/features/connection/connection-state.svelte.ts";
 import { cancelDownload, getDownloadTasks } from '#lib/api/downloads.ts';
 import { openDownloadedDocument } from '#lib/api/files.ts';
+import type { Capability } from '#lib/permission-explainer.ts';
 import type { DownloadTaskDto, DownloadTaskStatus } from '#lib/api/types.ts';
 import { downloadStore } from '#lib/features/transfers/download-state.svelte.ts';
 import { uploadStore } from "#lib/features/transfers/upload-state.svelte.ts";
@@ -316,7 +322,19 @@ export function createFileWorkspace() {
 
   let detailRequestId = 0;
 
-  let documentAccessDenied = $state<{ name: string; id: string; accessedAt: number } | null>(null);
+  /**
+   * The refusal behind the dialog, with the evidence needed to explain it.
+   * Without `capability` the dialog can only repeat "access denied", which is
+   * the one thing the user already knows.
+   */
+  let documentAccessDenied = $state<{
+    name: string;
+    id: string;
+    accessedAt: number;
+    capability: Capability;
+    serverMessage: string | null;
+    serverPayload: Record<string, unknown> | null;
+  } | null>(null);
 
   let addressBar = $state<{
     beginEdit: () => Promise<void>;
@@ -1748,6 +1766,25 @@ export function createFileWorkspace() {
     return makeDownloadPath([...breadcrumbSegments.map((segment) => segment.label), doc.title]);
   }
 
+  /**
+   * Record a refused document alongside what the server said about it, so the
+   * dialog can explain the refusal instead of restating it.
+   */
+  function markDocumentAccessDenied(
+    doc: ServerDocumentEntry,
+    cause: unknown,
+    capability: Capability,
+  ) {
+    documentAccessDenied = {
+      name: doc.title,
+      id: doc.id,
+      accessedAt: Date.now(),
+      capability,
+      serverMessage: serverErrorMessage(cause),
+      serverPayload: serverErrorData(cause),
+    };
+  }
+
   async function handleDownload(doc: ServerDocumentEntry) {
     try {
       const pathParts = breadcrumbSegments.map((segment) => segment.label);
@@ -1764,7 +1801,7 @@ export function createFileWorkspace() {
       await refreshDownloadedFileIds();
     } catch (cause) {
       if (isAccessDeniedError(cause)) {
-        documentAccessDenied = { name: doc.title, id: doc.id, accessedAt: Date.now() };
+        markDocumentAccessDenied(doc, cause, 'download');
       } else {
         error = formatUserFacingError(cause);
       }
@@ -1848,7 +1885,7 @@ export function createFileWorkspace() {
         if (!(await openDownloadedDocument(documentDownloadPath(doc)))) return 'missing';
       } catch (cause) {
         if (isAccessDeniedError(cause)) {
-          documentAccessDenied = { name: doc.title, id: doc.id, accessedAt: Date.now() };
+          markDocumentAccessDenied(doc, cause, 'view');
         } else {
           error = formatUserFacingError(cause);
         }
@@ -1936,7 +1973,7 @@ export function createFileWorkspace() {
       await refreshDownloadedFileIds();
     } catch (cause) {
       if (isAccessDeniedError(cause)) {
-        documentAccessDenied = { name: doc.title, id: doc.id, accessedAt: Date.now() };
+        markDocumentAccessDenied(doc, cause, 'view');
       } else {
         error = formatUserFacingError(cause);
       }

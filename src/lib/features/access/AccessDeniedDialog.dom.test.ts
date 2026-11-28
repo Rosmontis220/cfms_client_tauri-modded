@@ -3,6 +3,7 @@ import { stubInstantAnimations } from '../../../test/dom-fixtures';
 
 import '#lib/shared/i18n.ts';
 import { cleanup, render, screen } from '@testing-library/svelte';
+import { locale } from 'svelte-i18n';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { formatUtcOffset } from '#lib/shared/format/date-time.ts';
 import AccessDeniedDialog from '#lib/features/access/AccessDeniedDialog.svelte';
@@ -11,7 +12,10 @@ vi.mock('#lib/shared/motion/transitions.ts', () => ({
   flyScale: () => ({ duration: 0 }),
 }));
 
-beforeEach(stubInstantAnimations);
+beforeEach(() => {
+  stubInstantAnimations();
+  locale.set('en');
+});
 
 afterEach(cleanup);
 
@@ -33,6 +37,29 @@ describe('AccessDeniedDialog', () => {
       screen.getByText(
         `2026-07-14 20:00:00 UTC${formatUtcOffset(-accessedAt.getTimezoneOffset())}`,
       ),
+    ).toBeTruthy();
+  });
+
+  it('explains which gate refused instead of repeating "access denied"', () => {
+    render(AccessDeniedDialog, {
+      props: {
+        documentName: 'private.pdf',
+        documentId: 'document-123',
+        accessedAt: Date.now(),
+        capability: 'download',
+        serverMessage: 'Access denied: read',
+        permissions: ['view_metadata'],
+        groups: ['students'],
+        onClose: vi.fn(),
+      },
+    });
+
+    // The evidence panel: which capabilities are covered, and by whom.
+    expect(screen.getByText('Current permissions')).toBeTruthy();
+    expect(screen.getByText(/students/)).toBeTruthy();
+    // The server refused on the object's own rule, not on the account's grants.
+    expect(
+      screen.getByText(/An access rule on this object refused the operation/),
     ).toBeTruthy();
   });
 });

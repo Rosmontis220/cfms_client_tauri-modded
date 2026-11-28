@@ -342,6 +342,10 @@ describe('background directory updates', () => {
     await uploadCompleted();
     await vi.waitFor(() => expect(screen.queryByText('alpha.txt')).toBeNull());
     expect(screen.getByText('You do not currently have permission to view the contents of this directory.')).toBeTruthy();
+    // The notice has to say *why*: the server's own words plus which gate
+    // refused, otherwise "no permission" is a dead end for the user.
+    expect(screen.getByText('Access denied: permission revoked')).toBeTruthy();
+    expect(screen.getByText('Current permissions')).toBeTruthy();
     // The custom build also reports detected server changes as an info toast.\r
     expect(notificationStore.entries.filter((entry) => entry.type === 'warning' || entry.type === 'error')).toHaveLength(0);
   });

@@ -5,6 +5,7 @@
   import FileAddressBar from '#lib/features/files/FileAddressBar.svelte';
   import AccessDeniedDialog from '#lib/features/access/AccessDeniedDialog.svelte';
   import AccessDeniedNotice from '#lib/features/access/AccessDeniedNotice.svelte';
+  import { explainPermissionDenial } from '#lib/permission-explainer.ts';
   import AccessRulesManager from '#lib/features/access/AccessRulesManager.svelte';
   import BatchAccessRulesDialog from '#lib/features/access/BatchAccessRulesDialog.svelte';
   import ContextMenu from '#lib/shared/ui/ContextMenu.svelte';
@@ -27,6 +28,33 @@
   import { authStore } from "#lib/features/authentication/auth-state.svelte.ts";
   import { createFileWorkspace } from './FileWorkspace.svelte.ts';
   const workspace = createFileWorkspace();
+
+  /**
+   * A directory the server refused used to be a dead end: the notice said
+   * "you have no permission" and nothing else, so the user could not tell an
+   * object access rule from a missing account permission — the two send them
+   * to completely different people. The same evidence the document dialog
+   * already explains is available here, so the page explains it too.
+   */
+  const directoryDenialExplanation = $derived(
+    workspace.directoryAccessDenied
+      ? explainPermissionDenial({
+          capability: 'view',
+          permissions: authStore.permissions,
+          groups: authStore.groups,
+          serverMessage: workspace.directoryAccessDeniedDetail,
+        })
+      : null,
+  );
+
+  const directoryDenialDetails = $derived.by(() => {
+    const denied = workspace.directoryAccessDenied;
+    if (!denied) return [];
+    const rows = [{ label: $t('files.directoryId'), value: denied.folderId ?? '—' }];
+    const detail = workspace.directoryAccessDeniedDetail;
+    if (detail) rows.push({ label: $t('files.permissionServerSaid'), value: detail });
+    return rows;
+  });
 </script>
 
 {#if workspace.searchView.open}
@@ -235,9 +263,8 @@
       <AccessDeniedNotice
         title={$t('files.directoryAccessDeniedTitle')}
         description={$t('files.directoryAccessDeniedDescription')}
-        details={workspace.directoryAccessDeniedDetail
-          ? [{ label: $t('files.permissionServerSaid'), value: workspace.directoryAccessDeniedDetail }]
-          : []}
+        details={directoryDenialDetails}
+        explanation={directoryDenialExplanation}
         actionLabel={$t('files.returnToPreviousDirectory')}
         onAction={workspace.handleReturnFromDeniedDirectory}
       />
@@ -559,6 +586,9 @@
     documentName={workspace.documentAccessDenied.name}
     documentId={workspace.documentAccessDenied.id}
     accessedAt={workspace.documentAccessDenied.accessedAt}
+    capability={workspace.documentAccessDenied.capability}
+    serverMessage={workspace.documentAccessDenied.serverMessage}
+    serverPayload={workspace.documentAccessDenied.serverPayload}
     permissions={authStore.permissions}
     groups={authStore.groups}
     onClose={() => (workspace.documentAccessDenied = null)}
