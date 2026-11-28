@@ -1,8 +1,9 @@
 <script lang="ts">
-  import MdOutlinedField from '$lib/shared/ui/MdOutlinedField.svelte';
-  import ConnectionSecurity from '$lib/features/connection/ConnectionSecurity.svelte';
-  import { formatUserFacingError } from '$lib/shared/errors/user-facing-errors';
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
+  import MdOutlinedField from '#lib/shared/ui/MdOutlinedField.svelte';
+  import ConnectionSecurity from '#lib/features/connection/ConnectionSecurity.svelte';
+  import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
+  import { formatDate } from '#lib/shared/format/values.ts';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
   import { onMount } from 'svelte';
   import { _ as t } from 'svelte-i18n';
   import {
@@ -13,14 +14,14 @@
     type CaCertificateStatus,
     type CaCertificateUpdateResult,
     type ConnectionSettings,
-  } from '$lib/api';
-  import { createAutoSave } from '$lib/features/settings/settings-autosave.svelte.ts';
-  import { notifyGithubAuthFallback } from '$lib/features/updates/github-auth-notices';
-  import { notificationStore } from "$lib/shared/notifications/notifications.svelte.ts";
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import MdSwitch from '$lib/shared/ui/MdSwitch.svelte';
-  import SettingsPageHeader from '$lib/shared/ui/SettingsPageHeader.svelte';
-  import FluentTextInput from '$lib/shared/ui/FluentTextInput.svelte';
+  } from '#lib/api.ts';
+  import { createAutoSave } from '#lib/features/settings/settings-autosave.svelte.ts';
+  import { notifyGithubAuthFallback } from '#lib/features/updates/github-auth-notices.ts';
+  import { notificationStore } from "#lib/shared/notifications/notifications.svelte.ts";
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import MdSwitch from '#lib/shared/ui/MdSwitch.svelte';
+  import SettingsPageHeader from '#lib/shared/ui/SettingsPageHeader.svelte';
+  import FluentTextInput from '#lib/shared/ui/FluentTextInput.svelte';
 
   const defaultConfig: ConnectionSettings = {
     crl_allowed_hosts: [],
@@ -72,7 +73,7 @@
       crlHostsText = connectionConfig.crl_allowed_hosts.join(', ');
       caStatus = certificateStatus;
     } catch (err) {
-      error = err instanceof Error ? err.message : String(err);
+      error = formatUserFacingError(err);
     } finally {
       loading = false;
     }
@@ -123,7 +124,7 @@
     if (!timestamp) {
       return $t('settings.connection.caLastCheckedNever');
     }
-    return new Date(timestamp * 1000).toLocaleString();
+    return formatDate(timestamp);
   }
 
   function summarizeCaUpdate(result: CaCertificateUpdateResult) {
@@ -149,7 +150,7 @@
         status = $t('settings.connection.caUpdateComplete');
       }
     } catch (err) {
-      error = err instanceof Error ? err.message : String(err);
+      error = formatUserFacingError(err);
     } finally {
       caUpdating = false;
       void notifyGithubAuthFallback();

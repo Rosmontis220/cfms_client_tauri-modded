@@ -3,7 +3,9 @@ use crate::commands;
 use crate::{
     ActiveUploadRegistry, AppHandleState, ConnectAttemptRegistry, localization::LocalizationManager,
 };
-use crate::{github_credentials, local_data_reset, preference_keys, public_key_auth};
+use crate::{
+    github_credentials, local_data_reset, managed_auth_keys, preference_keys, public_key_auth,
+};
 use cfms_service::db::settings::SettingsStore;
 use cfms_service::runtime::manager::ServiceManager;
 use cfms_service::state::AppState;
@@ -33,6 +35,7 @@ pub(crate) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
     }
     app.manage(github_credentials);
     app.manage(preference_keys::PreferenceKeys::default());
+    app.manage(managed_auth_keys::ManagedAuthKeys::default());
 
     let mut log_targets = Vec::new();
     if cfg!(debug_assertions) {
@@ -219,6 +222,23 @@ pub(crate) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
     if !reset_recovery_mode {
         let handle = app.handle().clone();
         tauri::async_runtime::spawn(commands::upload_tasks::run_upload_queue(handle));
+
+        let migrate_handle = app.handle().clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = tokio::task::spawn_blocking(move || {
+                let vault = migrate_handle.state::<managed_auth_keys::ManagedAuthKeys>();
+                let _guard = vault.operation.lock().unwrap_or_else(|e| e.into_inner());
+                if migrate_handle
+                    .state::<local_data_reset::LocalDataResetRuntime>()
+                    .in_progress
+                    .load(std::sync::atomic::Ordering::SeqCst)
+                {
+                    return;
+                }
+                managed_auth_keys::migrate_legacy_index(&migrate_handle);
+            })
+            .await;
+        });
     }
 
     let mut main_window_config = app

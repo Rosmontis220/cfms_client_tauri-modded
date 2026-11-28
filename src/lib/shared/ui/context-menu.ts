@@ -1,5 +1,5 @@
-import type { IconName } from '$lib/shared/ui/icons';
-import type { ShortcutSpec } from '$lib/shared/ui/keyboard';
+import type { IconName } from '#lib/shared/ui/icons.ts';
+import type { ShortcutSpec } from '#lib/shared/ui/keyboard.ts';
 
 export interface ContextMenuActionItem {
   id: string;
@@ -31,7 +31,7 @@ export function isContextMenuDivider(
   return 'type' in item && item.type === 'divider';
 }
 
-export function userHasContextMenuPermissions(
+function userHasContextMenuPermissions(
   item: ContextMenuItem,
   userPermissions: readonly string[],
 ): boolean {

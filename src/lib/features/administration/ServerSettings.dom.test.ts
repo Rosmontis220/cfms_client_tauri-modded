@@ -1,20 +1,20 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ServerSettings from './ServerSettings.svelte';
-import { authStore } from '$lib/features/authentication/auth-state.svelte';
-import { serverStateStore } from '$lib/features/connection/connection-state.svelte';
-import SnackBarHost from '$lib/shared/ui/SnackBarHost.svelte';
-import { floatingProgressStore } from '$lib/shared/notifications/progress.svelte';
-import { notificationStore } from '$lib/shared/notifications/notifications.svelte';
-import { chromeStore } from '$lib/shared/ui/chrome-state.svelte';
+import { authStore } from '#lib/features/authentication/auth-state.svelte.ts';
+import { serverStateStore } from '#lib/features/connection/connection-state.svelte.ts';
+import SnackBarHost from '#lib/shared/ui/SnackBarHost.svelte';
+import { floatingProgressStore } from '#lib/shared/notifications/progress.svelte.ts';
+import { notificationStore } from '#lib/shared/notifications/notifications.svelte.ts';
+import { chromeStore } from '#lib/shared/ui/chrome-state.svelte.ts';
 import { tick } from 'svelte';
 import { stubInstantAnimations } from '../../../test/dom-fixtures';
 
 const mocks = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn(), update: vi.fn(), confirm: vi.fn() }));
-vi.mock('$lib/api', async (original) => ({ ...await original<typeof import('$lib/api')>(), listServerSettings: mocks.list, getServerSettings: mocks.get, updateServerSettings: mocks.update }));
+vi.mock('#lib/api.ts', async (original) => ({ ...await original<typeof import('#lib/api.ts')>(), listServerSettings: mocks.list, getServerSettings: mocks.get, updateServerSettings: mocks.update }));
 vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), goto: vi.fn() }));
-vi.mock('$lib/shared/ui/dialogs.svelte', () => ({ dialogStore: { confirm: mocks.confirm } }));
-vi.mock('$lib/shared/motion/transitions', () => ({ menuScale: () => ({ duration: 0 }), snackbarMotion: () => ({ duration: 0 }), snackbarReflow: () => ({ duration: 0 }) }));
+vi.mock('#lib/shared/ui/dialogs.svelte.ts', () => ({ dialogStore: { confirm: mocks.confirm } }));
+vi.mock('#lib/shared/motion/transitions.ts', () => ({ menuScale: () => ({ duration: 0 }), snackbarMotion: () => ({ duration: 0 }), snackbarReflow: () => ({ duration: 0 }) }));
 vi.mock('svelte-i18n', () => ({ _: { subscribe(run: (translate: (key: string) => string) => void) { run((key) => key); return () => {}; } } }));
 
 beforeEach(() => {
@@ -135,7 +135,7 @@ it('requires a fresh read after an unconfirmed write without replaying the mutat
   const input = await screen.findByRole('spinbutton', { name: 'Limit' });
   await fireEvent.input(input, { target: { value: '6' } });
   await fireEvent.click(screen.getByRole('button', { name: 'common.save' }));
-  expect((await screen.findByRole('alert')).textContent).toContain('protocol30.unconfirmed');
+  expect((await screen.findByRole('alert')).textContent).toContain('common.requestUnconfirmed');
   expect((input as HTMLInputElement).value).toBe('6');
   expect((screen.getByRole('button', { name: 'common.save' }) as HTMLButtonElement).disabled).toBe(true);
   expect(mocks.update).toHaveBeenCalledOnce();
@@ -405,7 +405,11 @@ it('blocks saving an invalid draft even when it is hidden by filters', async () 
   expect(screen.queryByRole('spinbutton', { name: 'Limit a' })).toBeNull();
   expect(screen.getByText('serverSettings.invalidDrafts')).toBeTruthy();
   expect((screen.getByRole('button', { name: 'common.save' }) as HTMLButtonElement).disabled).toBe(true);
-  await fireEvent.click(screen.getByRole('button', { name: 'serverSettings.clearFilters' }));
+  const clearButton = screen.getByRole('button', { name: 'serverSettings.clearFilters' });
+  expect(clearButton.hasAttribute('icon-only')).toBe(true);
+  expect(clearButton.getAttribute('title')).toBe('serverSettings.clearFilters');
+  expect(clearButton.querySelector('[data-icon="eraser"]')).toBeTruthy();
+  await fireEvent.click(clearButton);
   expect((screen.getByRole('spinbutton', { name: 'Limit a' }) as HTMLInputElement).value).toBe('0');
 });
 
@@ -418,7 +422,11 @@ it('retries only failed reads and preserves ready drafts', async () => {
   await screen.findByText(/serverSettings.readTimeout/);
   expect(screen.getByText('serverSettings.notLoaded')).toBeTruthy();
   mocks.get.mockResolvedValueOnce(values('b'));
-  await fireEvent.click(screen.getByRole('button', { name: 'serverSettings.retryNamespace' }));
+  const retryNamespace = screen.getByRole('button', { name: 'serverSettings.retryNamespace' });
+  expect(retryNamespace.hasAttribute('icon-only')).toBe(true);
+  expect(retryNamespace.getAttribute('title')).toBe('serverSettings.retryNamespace');
+  expect(retryNamespace.querySelector('[data-icon="refresh"]')).toBeTruthy();
+  await fireEvent.click(retryNamespace);
   await screen.findByRole('spinbutton', { name: 'Limit b' });
   expect((a as HTMLInputElement).value).toBe('7');
   expect(mocks.get.mock.calls.map(([ns]) => ns)).toEqual(['a', 'b', 'b']);

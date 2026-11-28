@@ -41,4 +41,5 @@ pub(crate) use server_actions::server_action_json;
 pub(crate) mod server_settings;
 mod session;
 
+include!("commands/migration.rs");
 include!("commands/injection/mod.rs");

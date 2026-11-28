@@ -1,11 +1,12 @@
 <script lang="ts">
-  import MdOutlinedField from '$lib/shared/ui/MdOutlinedField.svelte';
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
+  import MdOutlinedField from '#lib/shared/ui/MdOutlinedField.svelte';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
   import { onDestroy } from 'svelte';
   import { _ as t } from 'svelte-i18n';
-  import DialogActionButton from '$lib/shared/ui/DialogActionButton.svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import ModalFrame from '$lib/shared/ui/ModalFrame.svelte';
+  import DialogActionButton from '#lib/shared/ui/DialogActionButton.svelte';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import ModalFrame from '#lib/shared/ui/ModalFrame.svelte';
+  import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
 
   let {
     onDelete,
@@ -45,7 +46,7 @@
       recoveryPassword = '';
       onRecovered();
     } catch (error) {
-      recoveryError = error instanceof Error ? error.message : String(error);
+      recoveryError = formatUserFacingError(error);
     } finally {
       recoveryBusy = false;
     }

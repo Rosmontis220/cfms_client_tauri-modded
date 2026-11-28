@@ -1,5 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
-import { relaunch } from '$lib/shared/platform/native-process';
+import { relaunch } from '#lib/shared/platform/native-process.ts';
 
 export type UpdateChannel = 'stable' | 'beta' | 'alpha';
 export type UpdateSource = 'official' | 'custom' | 'modded';
@@ -97,18 +97,6 @@ export async function installAppUpdate(
 
 export async function relaunchApp(): Promise<void> {
   await relaunch();
-}
-
-export function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB'];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${value.toFixed(value >= 10 || unit === 0 ? 0 : 1)} ${units[unit]}`;
 }
 
 function toSnapshot(

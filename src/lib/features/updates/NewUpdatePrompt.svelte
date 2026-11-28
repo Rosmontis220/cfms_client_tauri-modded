@@ -1,18 +1,21 @@
 <script lang="ts">
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
-  import { browser } from '$app/environment';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
+  import { browser } from '$app/env';
   import { goto } from '$app/navigation';
   import { fade } from 'svelte/transition';
   import { _ as t } from 'svelte-i18n';
-  import { appUpdateState } from '$lib/features/updates/app-update-state.svelte.ts';
-  import type { UpdateNotificationCopy } from '$lib/features/updates/update-notifications';
-  import { openUrl } from '$lib/shared/platform/native-opener';
-  import { notificationStore } from "$lib/shared/notifications/notifications.svelte.ts";
-  import { flyScale } from '$lib/shared/motion/transitions';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import MarkdownView from '$lib/shared/ui/MarkdownView.svelte';
-  import ProgressRing from '$lib/shared/ui/ProgressRing.svelte';
-  import { compareAppVersions } from '$lib/features/updates/app-version';
+  import { appUpdateState } from '#lib/features/updates/app-update-state.svelte.ts';
+  import { createUpdateNotificationCopy } from '#lib/features/updates/update-notifications.ts';
+  import { formatReleaseDate as formatReleaseDateValue } from '#lib/features/updates/app-info.ts';
+  import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
+  import { openUrl } from '#lib/shared/platform/native-opener.ts';
+  import { notificationStore } from "#lib/shared/notifications/notifications.svelte.ts";
+  import { chromeStore } from '#lib/shared/ui/chrome-state.svelte.ts';
+  import { flyScale } from '#lib/shared/motion/transitions.ts';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import MarkdownView from '#lib/shared/ui/MarkdownView.svelte';
+  import ProgressRing from '#lib/shared/ui/ProgressRing.svelte';
+  import { compareAppVersions } from '#lib/features/updates/app-version.ts';
 
   const promptedVersionKey = 'cfms_update_prompted_version';
 
@@ -31,7 +34,7 @@
   );
   const installCompleteMessage = $derived(
     update?.installMode === 'android-apk'
-      ? $t('settings.updates.installCompleteAndroid')
+    ? $t('settings.updates.installCompleteAndroid')
       : $t('settings.updates.installComplete'),
   );
 
@@ -44,6 +47,11 @@
     promptedVersion = update.version;
     localStorage.setItem(promptedVersionKey, update.version);
     visible = true;
+  });
+
+  $effect(() => {
+    if (!visible || !update) return;
+    return chromeStore.registerModal();
   });
 
   function closePrompt() {
@@ -63,10 +71,10 @@
 
     try {
       await goto('/home/about');
-      await appUpdateState.install(createUpdateNotificationCopy());
+      await appUpdateState.install(createUpdateNotificationCopy($t, installCompleteMessage));
     } catch (err) {
       if (!appUpdateState.installError) {
-        notificationStore.error(err instanceof Error ? err.message : String(err));
+        notificationStore.error(formatUserFacingError(err));
       }
     }
   }
@@ -76,31 +84,17 @@
     try {
       await openUrl(update.releaseUrl);
     } catch (err) {
-      notificationStore.error(err instanceof Error ? err.message : String(err));
+      notificationStore.error(formatUserFacingError(err));
     }
   }
 
   function formatReleaseDate(value?: string | null): string {
-    if (!value) return $t('common.unknown');
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return value;
-    return date.toLocaleDateString();
+    return formatReleaseDateValue(value) || $t('common.unknown');
   }
 
   function isVersionNewerThanPrompted(candidate: string, prompted: string | null): boolean {
     if (!prompted) return true;
     return compareAppVersions(candidate, prompted) > 0;
-  }
-
-  function createUpdateNotificationCopy(): UpdateNotificationCopy {
-    return {
-      title: $t('about.softwareUpdate'),
-      preparingDownload: $t('settings.updates.preparingDownload'),
-      installing: $t('settings.updates.installing'),
-      installed: installCompleteMessage,
-      downloadProgress: (values) => $t('settings.updates.downloadProgress', { values }),
-      downloadedBytes: (values) => $t('settings.updates.downloadedBytes', { values }),
-    };
   }
 </script>
 

@@ -1,5 +1,6 @@
-import { isCustomFeatureEnabled, mergeSettingsEntries } from '$lib/injection/registry';
-import { isMobilePlatform } from '$lib/shared/platform/platform';
+import { isCustomFeatureEnabled, mergeSettingsEntries } from '#lib/injection/registry.ts';
+import { isMobilePlatform } from '#lib/shared/platform/platform.ts';
+import type { IconName } from '#lib/shared/ui/icons.ts';
 import type { SettingsEntry, SettingsGroupId } from './settings-entry';
 
 export type { SettingsEntry, SettingsGroupId, SettingsPlatformScope } from './settings-entry';
@@ -170,7 +171,7 @@ export function getVisibleSettingsGroups(
   })).filter((group) => group.entries.length > 0);
 }
 
-export function isSettingsEntryVisible(
+function isSettingsEntryVisible(
   entry: SettingsEntry,
   context: SettingsEntryVisibilityContext,
 ): boolean {

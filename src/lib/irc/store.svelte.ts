@@ -5,7 +5,7 @@
 // stream into them. One store per app so navigating away from the page does not
 // throw the conversation away.
 
-import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { listen, type UnlistenFn } from '#lib/shared/platform/native-events.ts';
 import {
   IRC_EVENT_CHANNEL,
   ircConnect,
@@ -18,7 +18,7 @@ import {
   type IrcMember,
   type IrcSnapshot,
   type IrcStatus,
-} from '$lib/api/irc';
+} from '#lib/api/irc.ts';
 import { parseIrcInput } from './format';
 
 /** Transcript cap — plenty for a support room, cheap to keep in memory. */

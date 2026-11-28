@@ -6,12 +6,12 @@
     protocolVersion,
     setProtocolVersionOverride,
     type ProtocolVersionSettings,
-  } from '$lib/api';
-  import { loadAppVersion } from '$lib/features/updates/app-info';
-  import { releaseHighlightsState } from '$lib/features/updates/release-highlights-state.svelte.ts';
-  import { authStore } from "$lib/features/authentication/auth-state.svelte.ts";
-  import AppUpdateChecker from '$lib/features/updates/AppUpdateChecker.svelte';
-  import ChangelogPanel from '$lib/features/updates/ChangelogPanel.svelte';
+  } from '#lib/api.ts';
+  import { loadAppVersion } from '#lib/features/updates/app-info.ts';
+  import { releaseHighlightsState } from '#lib/features/updates/release-highlights-state.svelte.ts';
+  import { authStore } from "#lib/features/authentication/auth-state.svelte.ts";
+  import AppUpdateChecker from '#lib/features/updates/AppUpdateChecker.svelte';
+  import ChangelogPanel from '#lib/features/updates/ChangelogPanel.svelte';
 
   let protoVer = $state<number | null>(null);
   let appVersion = $state<string | null>(null);
@@ -178,7 +178,7 @@
     display: flex;
     align-items: baseline;
     flex-wrap: wrap;
-    gap: 0.35rem 0.8rem;
+    gap: 4px 12px;
     min-width: 0;
     padding-block: 0.2rem 0.05rem;
   }
@@ -189,16 +189,19 @@
   }
 
   .product-heading h2 {
-    color: var(--color-md3-on-surface);
-    font: 700 20px/26px var(--font-md3-sans);
-    letter-spacing: -0.01em;
+    color: var(--colorNeutralForeground1);
+    font-family: 'Google Sans Flex', var(--fontFamilyBase);
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 32px;
+    letter-spacing: -0.015em;
     text-wrap: balance;
   }
 
   .product-heading p {
-    color: var(--color-md3-on-surface-variant);
+    color: var(--colorNeutralForeground3);
     font-size: 14px;
-    line-height: 1.5;
+    line-height: 20px;
   }
 
   .product-legal {

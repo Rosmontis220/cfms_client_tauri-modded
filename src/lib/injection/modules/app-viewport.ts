@@ -11,7 +11,7 @@ let disposeViewport: (() => void) | null = null;
 export const appViewport: CustomModule = {
   id: 'app-viewport',
   async startup() {
-    const { installAppViewport } = await import('$lib/app-viewport');
+    const { installAppViewport } = await import('#lib/app-viewport.ts');
     disposeViewport?.();
     disposeViewport = installAppViewport();
   },

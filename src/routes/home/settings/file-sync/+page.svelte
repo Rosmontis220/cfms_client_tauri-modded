@@ -20,17 +20,17 @@
     setSyncGitTrackingEnabled,
     setSyncOverwriteStrategy,
     type SyncOverwriteStrategy,
-  } from '$lib/api';
-  import { createAutoSave } from '$lib/features/settings/settings-autosave.svelte';
-  import { authStore, notificationStore } from '$lib/stores.svelte';
+  } from '#lib/api.ts';
+  import { createAutoSave } from '#lib/features/settings/settings-autosave.svelte.ts';
+  import { authStore, notificationStore } from '#lib/stores.svelte.ts';
   import {
     DEFAULT_CHECK_HISTORY_LIMIT,
     MAX_CHECK_HISTORY_LIMIT,
     fileUpdateTracker,
-  } from '$lib/file-update-tracker.svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import MdSwitch from '$lib/shared/ui/MdSwitch.svelte';
-  import SettingsPageHeader from '$lib/shared/ui/SettingsPageHeader.svelte';
+  } from '#lib/file-update-tracker.svelte.ts';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import MdSwitch from '#lib/shared/ui/MdSwitch.svelte';
+  import SettingsPageHeader from '#lib/shared/ui/SettingsPageHeader.svelte';
 
   let autoFileDetectOnStartup = $state(DEFAULT_FILE_AUTO_DETECT_ON_STARTUP);
   let autoFileUpdateEnabled = $state(DEFAULT_FILE_AUTO_UPDATE_ENABLED);

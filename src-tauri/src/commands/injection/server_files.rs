@@ -233,6 +233,48 @@ pub async fn read_server_document(
     })
 }
 
+/// Build a transfer connection from the current server settings.
+///
+/// Upstream folded its own transfer helper into the queue module and dropped
+/// the shared `create_transfer_connection`, so the fork keeps a local copy for
+/// the server-file reader.
+async fn create_transfer_connection(
+    state: &cfms_service::state::AppState,
+) -> cfms_core::Result<cfms_transport::Connection> {
+    let (url, ca_dir, disable_ssl, proxy_addr, force_ipv4, client_cert_path, client_key_path) = {
+        let addr = state.server_address.read().await;
+        let ca = state.ca_dir.read().await;
+        let dse = state.disable_ssl_enforcement.read().await;
+        let proxy = state.proxy_addr.read().await;
+        let force_ipv4 = state.force_ipv4.read().await;
+        let cert = state.client_cert_path.read().await;
+        let key = state.client_key_path.read().await;
+        (
+            addr.clone(),
+            ca.clone(),
+            *dse,
+            proxy.clone(),
+            *force_ipv4,
+            cert.clone(),
+            key.clone(),
+        )
+    };
+
+    let url = url.ok_or_else(|| cfms_core::Error::Other("No server address configured".into()))?;
+    let ca_dir =
+        ca_dir.ok_or_else(|| cfms_core::Error::Other("No CA directory configured".into()))?;
+
+    let tls_config = cfms_transport::tls::build_config_with_identity(
+        &ca_dir,
+        disable_ssl,
+        client_cert_path.as_deref(),
+        client_key_path.as_deref(),
+        std::sync::Arc::clone(&state.crl_service),
+    )?;
+
+    cfms_transport::Connection::connect(&url, tls_config, proxy_addr.as_deref(), force_ipv4).await
+}
+
 /// Download a server document into `dest` through the encrypted transfer
 /// protocol. Shared by the text reader and the file preview commands.
 async fn download_document_to(

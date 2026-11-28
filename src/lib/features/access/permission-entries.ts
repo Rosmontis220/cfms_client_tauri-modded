@@ -1,10 +1,61 @@
-import type { PermissionEntry } from '$lib/api';
-import type { PermissionEntryState } from '$lib/shared/access/permission-entry-state';
+import type { PermissionEntry } from '#lib/api.ts';
+import type { PermissionEntryState } from '#lib/shared/access/permission-entry-state.ts';
 
-export { permissionEntryState } from '$lib/shared/access/permission-entry-state';
-export type { PermissionEntryState } from '$lib/shared/access/permission-entry-state';
+/** Protocol 31 global permissions (matching `include/domains/access/permissions.py`). */
+export const KNOWN_GLOBAL_PERMISSIONS: readonly string[] = [
+  'purge',
+  'delete_revision',
+  'search',
+  'bypass_dacl',
+  'bypass_traverse_checking',
+  'shutdown',
+  'debugging',
+  'view_settings',
+  'manage_settings',
+  'diagnostics',
+  'view_schedules',
+  'manage_schedules',
+  'create_user',
+  'delete_user',
+  'set_nickname',
+  'set_username',
+  'manage_user_status',
+  'get_user_info',
+  'list_users',
+  'configure_auth_methods',
+  'super_configure_auth_methods',
+  'super_list_user_auth_methods',
+  'set_user_permissions',
+  'set_user_avatar',
+  'super_set_user_avatar',
+  'super_set_nickname',
+  'super_set_username',
+  'create_group',
+  'delete_group',
+  'rename_group',
+  'get_group_info',
+  'list_groups',
+  'change_user_groups',
+  'set_group_permissions',
+  'apply_lockdown',
+  'bypass_lockdown',
+  'bypass_document_creation_rate_limit',
+  'bypass_document_download_rate_limit',
+  'bypass_request_rate_limit',
+  'list_banned_subnets',
+  'manage_banned_subnets',
+  'list_auth_lockouts',
+  'unlock_auth_lockouts',
+  'view_audit_logs',
+  'manage_keyrings',
+];
+
+export { permissionEntryState } from '#lib/shared/access/permission-entry-state.ts';
+export type { PermissionEntryState } from '#lib/shared/access/permission-entry-state.ts';
 export type PermissionEntryFilter = 'all' | PermissionEntryState | 'changed';
 export type PermissionEntryChangeKind = 'unchanged' | 'added' | 'modified' | 'deleted';
+export type StartMode = 'immediate' | 'specified';
+export type EndMode = 'never' | 'specified';
 
 export interface PermissionEntryValidation {
   valid: boolean;
@@ -53,7 +104,7 @@ export function createImmediatePermissionEntry(
   };
 }
 
-export function permissionEntriesEqual(a: PermissionEntry, b: PermissionEntry): boolean {
+function permissionEntriesEqual(a: PermissionEntry, b: PermissionEntry): boolean {
   return a.permission === b.permission
     && a.granted === b.granted
     && a.start_time === b.start_time

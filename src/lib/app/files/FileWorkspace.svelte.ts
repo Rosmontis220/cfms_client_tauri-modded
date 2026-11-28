@@ -1,11 +1,10 @@
 import { _ as t } from 'svelte-i18n';
 import { onMount, tick, untrack } from 'svelte';
-import { MediaQuery } from 'svelte/reactivity';
 import { goto } from '$app/navigation';
 import { page } from '$app/state';
-import { listen, type UnlistenFn } from '$lib/shared/platform/native-events';
-import { getCurrentWebview } from '$lib/shared/platform/native-webview';
-import { open } from '$lib/shared/platform/native-dialog';
+import { listen, type UnlistenFn } from '#lib/shared/platform/native-events.ts';
+import { getCurrentWebview } from '#lib/shared/platform/native-webview.ts';
+import { open } from '#lib/shared/platform/native-dialog.ts';
 import {
   listDirectory,
   listDirectoryPage,
@@ -18,47 +17,50 @@ import {
   deleteDirectory,
   deleteDocument,
   deleteRevision,
-  getAccessRules,
   getDirectoryInfo,
   getDocumentInfo,
-  grantAccess,
+  getNodeDacl,
   listRevisions,
   moveDirectory,
   moveDocument,
+  parseCaclSaveError,
   renameDirectory,
   renameDocument,
   resolveNodeTarget,
-  revokeAccess,
-  setAccessRules,
   setCurrentRevision,
   setDocumentTags,
-  searchFiles,
+  setNodeDacl,
   uploadNewRevision,
-  viewAccessEntries,
-  type AccessEntry,
   type ListDirectoryResponse,
   type DirectoryFileConflictResolution,
   type RevisionEntry,
-  type SearchDirectoryEntry,
-  type SearchDocumentEntry,
-  type SearchFilesResponse,
+  type ServerCaclDiagnostic,
   type UploadConflictStrategy,
   type UploadRevisionProgressEvent,
   type UploadEnqueueRequest,
   type UploadTaskDto,
   type UserPreference,
-} from '$lib/api';
-import type { ServerDirectoryEntry, ServerDocumentEntry, ServerObjectType } from '$lib/api';
-import { batchRulesSessionProblem, type BatchRulesIdentity, type BatchRulesTarget } from '$lib/features/access/batch-access-rules';
-import { accessRulesTemplateKey } from '$lib/features/access/access-rules-edit';
+} from '#lib/api.ts';
+import type { ServerDirectoryEntry, ServerDocumentEntry, ServerObjectType } from '#lib/api.ts';
+import { batchRulesSessionProblem, type BatchRulesIdentity, type BatchRulesTarget } from '#lib/features/access/batch-access-rules.ts';
+import { accessRulesTemplateKey } from '#lib/features/access/access-rules-edit.ts';
+import {
+  canAccessDacl,
+  canDeleteRevision as canDeleteRevisionMask,
+  canDownloadRevision as canDownloadRevisionMask,
+  canReadDacl,
+  canWriteDacl,
+  EFFECTIVE_OP,
+  hasAllEffectiveOps,
+  hasEffectiveOp,
+  requiredMoveDestinationMask,
+} from '#lib/features/access/effective-permissions.ts';
 
-import { type FileTableDragItems, type FileTableRow, type FileTableViewportAnchor } from '$lib/features/files/FileTable.svelte';
-import type { AccessGrantFormValue } from '$lib/features/access/access-grants';
-import type { AccessRulesRecord } from '$lib/features/access/access-rules';
-import type { ContextMenuItem } from '$lib/shared/ui/context-menu';
-import { dialogStore } from '$lib/shared/ui/dialogs.svelte.ts';
-import { pickDirectory, type SelectedDirectory } from '$lib/shared/platform/directory-picker';
-import { normalizeDirectoryId, ROOT_DIRECTORY_ID, sameDirectoryId, type DirectoryBreadcrumbSegment } from '$lib/features/files/file-browser';
+import { type FileTableDragItems, type FileTableRow, type FileTableViewportAnchor } from '#lib/features/files/FileTable.svelte';
+import type { ContextMenuItem } from '#lib/shared/ui/context-menu.ts';
+import { dialogStore } from '#lib/shared/ui/dialogs.svelte.ts';
+import { pickDirectory, type SelectedDirectory } from '#lib/shared/platform/directory-picker.ts';
+import { normalizeDirectoryId, ROOT_DIRECTORY_ID, sameDirectoryId, type DirectoryBreadcrumbSegment } from '#lib/features/files/file-browser.ts';
 import {
   directoryToRecord,
   documentToRecord,
@@ -67,15 +69,14 @@ import {
   isFavoriteRecord,
   rememberVisit,
   setFavoriteRecord,
-} from '$lib/features/files/file-preferences';
+} from '#lib/features/files/file-preferences.ts';
 import {
   formatBytes,
   formatDate,
-  formatError,
-  formatUnknown,
   isPickerCancel,
-} from '$lib/shared/format/values';
-import { graphWidth, buildRevisionRows } from '$lib/features/files/revision-graph';
+} from '#lib/shared/format/values.ts';
+import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
+import { graphWidth, buildRevisionRows } from '#lib/features/files/revision-graph.ts';
 import {
   fileManagerNavigationStore,
   recordDirectoryVisit,
@@ -83,64 +84,70 @@ import {
   directoryHistoryTarget,
   type DirectoryNavigationTimeline,
   type DirectoryNavigationSnapshot,
-} from '$lib/features/files/file-manager-navigation';
-import type { SortDirection, SortField } from '$lib/features/files/sorting';
-import { createProgressiveDirectorySorter, type ProgressiveDirectorySorter, type ProgressiveSortSnapshot } from '$lib/features/files/sort-worker-client';
-import { DIRECTORY_PAGE_SIZE } from '$lib/features/files/progressive-listing';
-import { DirectoryLoadController, DirectoryRequestTimeoutError } from '$lib/features/files/directory-load-controller';
-import { DirectoryRefreshController } from '$lib/features/files/directory-refresh-controller';
-import { canSearchFiles } from '$lib/features/files/search-permissions';
-import { isAccessDeniedError, serverAvailability, serverErrorStatus } from '$lib/api/server-errors';
+} from '#lib/features/files/file-manager-navigation.ts';
+import type { SortDirection, SortField } from '#lib/features/files/sorting.ts';
+import { createProgressiveDirectorySorter, type ProgressiveDirectorySorter, type ProgressiveSortSnapshot } from '#lib/features/files/sort-worker-client.ts';
+import { DIRECTORY_PAGE_SIZE } from '#lib/features/files/progressive-listing.ts';
+import { DirectoryLoadController, DirectoryRequestTimeoutError } from '#lib/features/files/directory-load-controller.ts';
+import { DirectoryRefreshController } from '#lib/features/files/directory-refresh-controller.ts';
+import { canSearchFiles } from '#lib/features/files/search-permissions.ts';
+import {
+  toSearchResultRows,
+  type SearchResultRow,
+} from '#lib/features/files/search-grouping.ts';
+import {
+  createSearchPreviewController,
+} from '#lib/features/files/search-preview-controller.svelte.ts';
+import {
+  createServerSearchController,
+} from '#lib/features/files/server-search-controller.svelte.ts';
+import { isAccessDeniedError, serverErrorStatus } from '#lib/api/server-errors.ts';
 import {
   FILE_SHORTCUTS,
-  fileManagerShortcutFor,
   isFindShortcut,
   registerKeyboardCommands,
   keyboardMenuAnchor,
-  type FileManagerShortcut,
-} from '$lib/shared/ui/keyboard';
-import { isAndroidTreeUri, uploadDisplayName } from '$lib/shared/platform/upload-names';
+} from '#lib/shared/ui/keyboard.ts';
+import { isAndroidTreeUri, uploadDisplayName } from '#lib/shared/platform/upload-names.ts';
 import {
   createUploadConflictResolver,
   partitionUploadConflicts,
   type UploadCandidate,
   type UploadConflictAction,
   type UploadConflictDecision,
-} from '$lib/features/files/upload-conflicts';
-import { shortIdentifier } from '$lib/shared/format/identifiers';
-import { knownAbsoluteNodePath, type ResolvedNodePathSegment } from '$lib/features/files/node-path';
-import type { IconName } from '$lib/shared/ui/icons';
-import type { CommandAction, FileDetailModel } from '$lib/features/files/explorer-types';
+} from '#lib/features/files/upload-conflicts.ts';
+import { shortIdentifier } from '#lib/shared/format/identifiers.ts';
+import { knownAbsoluteNodePath, type ResolvedNodePathSegment } from '#lib/features/files/node-path.ts';
+import type { IconName } from '#lib/shared/ui/icons.ts';
+import type { CommandAction, FileDetailModel } from '#lib/features/files/explorer-types.ts';
 import {
   fileSelectionKey,
   isAllVisibleSelected,
   parseFileSelectionKey,
   selectedDocumentSize as sumDocumentSelectionSize,
   selectFileRangeByIndex,
-} from '$lib/features/files/file-selection';
-import { isMobilePlatform } from '$lib/shared/platform/platform';
-import { authStore } from "$lib/features/authentication/auth-state.svelte.ts";
-import { floatingProgressStore } from "$lib/shared/notifications/progress.svelte.ts";
-import { notificationStore } from "$lib/shared/notifications/notifications.svelte.ts";
-import { serverStateStore } from "$lib/features/connection/connection-state.svelte.ts";
-import { cancelDownload, getDownloadTasks } from '$lib/api/downloads';
-import { openDownloadedDocument } from '$lib/api/files';
-import type { DownloadTaskDto, DownloadTaskStatus } from '$lib/api/types';
-import { downloadStore } from '$lib/features/transfers/download-state.svelte.ts';
-import { uploadStore } from "$lib/features/transfers/upload-state.svelte.ts";
-import { fileUpdateTracker } from '$lib/file-update-tracker.svelte';
+} from '#lib/features/files/file-selection.ts';
+import { isMobilePlatform } from '#lib/shared/platform/platform.ts';
+import { authStore } from "#lib/features/authentication/auth-state.svelte.ts";
+import { floatingProgressStore } from "#lib/shared/notifications/progress.svelte.ts";
+import { notificationStore } from "#lib/shared/notifications/notifications.svelte.ts";
+import { serverStateStore } from "#lib/features/connection/connection-state.svelte.ts";
+import { cancelDownload, getDownloadTasks } from '#lib/api/downloads.ts';
+import { openDownloadedDocument } from '#lib/api/files.ts';
+import type { DownloadTaskDto, DownloadTaskStatus } from '#lib/api/types.ts';
+import { downloadStore } from '#lib/features/transfers/download-state.svelte.ts';
+import { uploadStore } from "#lib/features/transfers/upload-state.svelte.ts";
+import { fileUpdateTracker } from '#lib/file-update-tracker.svelte.ts';
 import {
   loadServerDocument,
   makeDownloadPath,
   readLocalDocumentState,
   readLocalDocumentStates,
-} from '$lib/sync-all.svelte';
-import { startDirectoryDownload } from '$lib/features/transfers/directory-download-controller';
+} from '#lib/sync-all.svelte.ts';
+import { startDirectoryDownload } from '#lib/features/transfers/directory-download-controller.ts';
 import { fromStore } from 'svelte/store';
 
-export type SearchResultRow =
-  | { kind: 'directory'; directory: SearchDirectoryEntry }
-  | { kind: 'document'; document: SearchDocumentEntry };
+export type { SearchResultRow };
 
 export type PendingUploadConflict = UploadCandidate & {
   directoryPath?: string;
@@ -170,14 +177,6 @@ export type FileListIndex = {
 export function createFileWorkspace() {
   const translator = fromStore(t);
 
-  const SERVER_SEARCH_PAGE_SIZE = 128;
-
-  const SEARCH_PREVIEW_PAGE_SIZE = 24;
-
-  const SEARCH_PREVIEW_DEBOUNCE_MS = 120;
-
-  const SEARCH_PREVIEW_SCROLL_THRESHOLD = 72;
-
   const SORT_FIELDS: SortField[] = ['name', 'modified', 'size'];
 
   let currentFolderId = $state<string | null>(null);
@@ -188,6 +187,8 @@ export function createFileWorkspace() {
   let documents = $state<ServerDocumentEntry[]>([]);
 
   let parentId = $state<string | null>(null);
+
+  let currentDirectoryEffectiveMask = $state<number | null>(null);
 
   let loading = $state(false);
 
@@ -219,15 +220,17 @@ export function createFileWorkspace() {
 
   let searchInput = $state<HTMLInputElement | null>(null);
 
-  let searchDialogInput = $state<HTMLInputElement | null>(null);
-
-  const searchCoarsePointer = new MediaQuery('(pointer: coarse)', false);
-
-  const searchRowHeight = $derived(searchCoarsePointer.current ? 48 : 40);
+  let searchViewInput = $state<HTMLInputElement | null>(null);
 
   let searchPreviewRoot = $state<HTMLDivElement | null>(null);
 
   let searchPreviewPanelStyle = $state('');
+
+  let searchPreviewListMaxHeight = $state('min(364px, 52vh)');
+
+  let searchBoxFocused = $state(false);
+
+  let searchPreviewDismissed = $state(false);
 
   let navigationRootId = $state<string | null>(null);
 
@@ -340,28 +343,16 @@ export function createFileWorkspace() {
 
   let detailRows = $state<Array<{ label: string; value: string }>>([]);
 
-  let accessEntriesDialog = $state<{
-    title: string;
-    objectType: ServerObjectType;
-    objectId: string;
-    entries: AccessEntry[];
-  } | null>(null);
-
-  let authorizeDialog = $state<{
-    title: string;
-    targetType: ServerObjectType;
-    targetIdentifier: string;
-    targetName: string;
-    saving: boolean;
-  } | null>(null);
-
   let accessRulesDialog = $state<{
     title: string;
     objectType: ServerObjectType;
     objectId: string;
-    rules: unknown;
-    inheritParent: boolean;
+    dacl: string;
+    annotatedDacl: string | null;
+    fingerprint: string | null;
+    readOnly: boolean;
     saving: boolean;
+    serverDiagnostics: ServerCaclDiagnostic[];
   } | null>(null);
 
   let batchAccessRulesDialog = $state<{
@@ -390,6 +381,7 @@ export function createFileWorkspace() {
     documentId: string;
     filename: string;
     entries: RevisionEntry[];
+    effectiveMask: number | null;
   } | null>(null);
 
   let documentTagsDialog = $state<{
@@ -398,13 +390,7 @@ export function createFileWorkspace() {
     tags: string[];
   } | null>(null);
 
-  let searchRunId = 0;
-
-  let searchPreviewRunId = 0;
-
   let searchPreviewActiveIndex = $state(-1);
-
-  let searchPreviewDebounce: ReturnType<typeof setTimeout> | null = null;
 
   let searchPreviewPositionFrame: number | null = null;
 
@@ -429,52 +415,6 @@ export function createFileWorkspace() {
   let lastDropBatchSignature = '';
 
   let lastDropBatchAt = 0;
-
-  let searchDialog = $state<{
-    open: boolean;
-    query: string;
-    resultQuery: string;
-    searchDocuments: boolean;
-    searchDirectories: boolean;
-    sortBy: SortField;
-    sortOrder: SortDirection;
-    loading: boolean;
-    results: SearchFilesResponse | null;
-  }>({
-    open: false,
-    query: '',
-    resultQuery: '',
-    searchDocuments: true,
-    searchDirectories: true,
-    sortBy: 'name',
-    sortOrder: 'asc',
-    loading: false,
-    results: null,
-  });
-
-  let searchPreview = $state<{
-    open: boolean;
-    query: string;
-    searchDocuments: boolean;
-    searchDirectories: boolean;
-    sortBy: SortField;
-    sortOrder: SortDirection;
-    loading: boolean;
-    loadingMore: boolean;
-    results: SearchFilesResponse | null;
-    error: string | null;
-  }>({
-    open: false,
-    query: '',
-    searchDocuments: true,
-    searchDirectories: true,
-    sortBy: 'name',
-    sortOrder: 'asc',
-    loading: false,
-    loadingMore: false,
-    results: null,
-    error: null,
-  });
 
   let navHistory = $state<Array<{ label: string; id: string }>>([]);
 
@@ -559,18 +499,6 @@ export function createFileWorkspace() {
     revisionRows.reduce((width, row) => Math.max(width, graphWidth(row)), 40),
   );
 
-  const searchResultRows = $derived.by<SearchResultRow[]>(() => {
-    if (!searchDialog.results) return [];
-
-    return buildSearchResultRows(searchDialog.results);
-  });
-
-  const searchPreviewRows = $derived.by<SearchResultRow[]>(() => {
-    if (!searchPreview.results) return [];
-
-    return buildSearchResultRows(searchPreview.results);
-  });
-
   const searchPreviewHasQuery = $derived(searchQuery.trim().length > 0);
 
   const directorySearchPlaceholder = $derived(
@@ -581,32 +509,43 @@ export function createFileWorkspace() {
 
   const canUseServerSearch = $derived(hasSearchPermission && !searchDeniedByServer);
 
-  const searchPreviewCanSearch = $derived(
+  const searchPreviewController = createSearchPreviewController({
+    isEnabled: () => canUseServerSearch,
+    getQuery: () => searchQuery,
+    onDisabled: () => closeSearchPreview(),
+    onPermissionDenied: () => {
+      searchDeniedByServer = true;
+      closeSearchPreview();
+      closeSearchView(false);
+      notificationStore.warning(translator.current('files.searchPermissionRequired'), 5000);
+    },
+  });
+
+  const searchPreviewRows = $derived.by<SearchResultRow[]>(() =>
+    toSearchResultRows(searchPreviewController.state.results),
+  );
+
+  const searchView = createServerSearchController({
+    canSearch: () => canUseServerSearch,
+    onEmptyQuery: () => {
+      error = translator.current('files.searchQueryRequired');
+    },
+    onError: (err) => {
+      error = formatUserFacingError(err);
+    },
+    onPermissionDenied: () => {
+      searchDeniedByServer = true;
+      closeSearchPreview();
+      notificationStore.warning(translator.current('files.searchPermissionRequired'), 5000);
+    },
+  });
+
+  const searchPreviewOpen = $derived(
     canUseServerSearch
+    && searchBoxFocused
     && searchPreviewHasQuery
-    && (searchPreview.searchDocuments || searchPreview.searchDirectories),
+    && !searchPreviewDismissed,
   );
-
-  const searchPreviewResetKey = $derived(
-    `${searchPreview.query}:${searchPreview.sortBy}:${searchPreview.sortOrder}:${searchPreview.searchDocuments}:${searchPreview.searchDirectories}`,
-  );
-
-  const searchDialogResetKey = $derived(
-    `${searchDialog.resultQuery}:${searchDialog.sortBy}:${searchDialog.sortOrder}:${searchDialog.searchDocuments}:${searchDialog.searchDirectories}`,
-  );
-
-  function buildSearchResultRows(results: SearchFilesResponse): SearchResultRow[] {
-    return [
-      ...results.directories.map((directory) => ({
-        kind: 'directory' as const,
-        directory,
-      })),
-      ...results.documents.map((document) => ({
-        kind: 'document' as const,
-        document,
-      })),
-    ];
-  }
 
   const uploadActiveCount = $derived(uploadStore.activeTasks.length);
 
@@ -685,7 +624,7 @@ export function createFileWorkspace() {
         if (task.file_id) ids.add(task.file_id);
       }
     } catch (cause) {
-      failures.push(formatError(cause));
+      failures.push(formatUserFacingError(cause));
     }
 
     if (currentDocuments.length > 0) {
@@ -695,7 +634,7 @@ export function createFileWorkspace() {
           else if (state.existsLocally) diverged.add(state.doc.id);
         }
       } catch (cause) {
-        failures.push(formatError(cause));
+        failures.push(formatUserFacingError(cause));
       }
     }
 
@@ -763,20 +702,22 @@ export function createFileWorkspace() {
       previousPermissionSnapshotRevision = snapshotRevision;
 
       if (allowedBySnapshot && !deniedByServer) return;
-      clearSearchPreviewDebounce();
       clearSearchPreviewPanelPosition();
-      searchPreviewRunId += 1;
-      searchRunId += 1;
-      searchPreview = {
-        ...searchPreview,
-        open: false,
-        loading: false,
-        loadingMore: false,
-        results: null,
-      };
-      searchDialog = { ...searchDialog, open: false, loading: false };
+      searchView.cancel();
+      searchView.closeSearch();
+      searchBoxFocused = false;
+      searchPreviewDismissed = false;
+      searchPreviewController.resetAll();
       searchPreviewActiveIndex = -1;
     });
+  });
+
+  $effect(() => {
+    if (searchPreviewOpen) {
+      queueSearchPreviewPanelPosition();
+    } else {
+      clearSearchPreviewPanelPosition();
+    }
   });
 
   $effect(() => {
@@ -870,6 +811,7 @@ export function createFileWorkspace() {
         directorySorter?.dispose();
         directorySorter = sorter;
         parentId = normalizeDirectoryId(listing.parent_id);
+        currentDirectoryEffectiveMask = typeof listing.effective_mask === 'number' ? listing.effective_mask : null;
         directoryLoadError = null;
         clearRefreshErrorNotification();
         handleDirectorySnapshot(snapshot, true);
@@ -1006,6 +948,9 @@ export function createFileWorkspace() {
           pageResponse.documents,
           complete,
         );
+        if (typeof pageResponse.effective_mask === 'number') {
+          currentDirectoryEffectiveMask = pageResponse.effective_mask;
+        }
         directoryNextCursor = pageResponse.next_cursor;
       },
     );
@@ -1018,7 +963,7 @@ export function createFileWorkspace() {
       return;
     }
     directoryNextCursor = result.cursor;
-    directoryLoadError = formatError(result.error);
+    directoryLoadError = formatUserFacingError(result.error);
     directoryLoadPhase = 'partial-error';
     directorySorter?.resort(generation, sortRevision, sortField, sortDirection);
   }
@@ -1040,7 +985,7 @@ export function createFileWorkspace() {
   function formatDirectoryLoadError(loadError: unknown) {
     return loadError instanceof DirectoryRequestTimeoutError
       ? translator.current('workspace.directoryRequestTimedOut')
-      : formatError(loadError);
+      : formatUserFacingError(loadError);
   }
 
   function showDirectoryAccessDenied(
@@ -1052,6 +997,7 @@ export function createFileWorkspace() {
     documents = [];
     fileListIndex = createFileListIndex([], []);
     parentId = null;
+    currentDirectoryEffectiveMask = 0;
     directoryLoadedCount = 0;
     directoryNextCursor = null;
     directoryLoadPhase = 'idle';
@@ -1063,6 +1009,7 @@ export function createFileWorkspace() {
     folderId: string | null,
     preserveOnError = false,
     returnNavigation?: DirectoryNavigationSnapshot,
+    options?: { suppressNotFoundError?: boolean; onError?: (cause: unknown) => void },
   ): Promise<boolean> {
     if (!directorySorter) return false;
     directoryRefresh.setBlocked(true);
@@ -1081,6 +1028,14 @@ export function createFileWorkspace() {
     directoryGeneration = generation;
     activeDirectoryReturnNavigation = deniedReturnNavigation;
     const revision = ++sortRevision;
+    const previousLoadedCount = directoryLoadedCount;
+    const previousNextCursor = directoryNextCursor;
+    const previousPhase = directoryLoadPhase;
+    const previousFolders = folders;
+    const previousDocuments = documents;
+    const previousEffectiveMask = currentDirectoryEffectiveMask;
+    const previousSelectedFolders = new Set(selectedFolderIds);
+    const previousSelectedDocuments = new Set(selectedDocumentIds);
     loading = true;
     directoryLoadPhase = 'initial-loading';
     directoryLoadError = null;
@@ -1091,10 +1046,10 @@ export function createFileWorkspace() {
     directoryAccessDenied = null;
     commitSelection(new Set(), new Set());
     try {
-      directorySorter?.reset(generation, revision, sortField, sortDirection);
       markFilePerformance('files:list-request-start');
       const resp = await directoryLoader.requestPage(generation, normalizedFolderId, null, DIRECTORY_PAGE_SIZE);
       if (!resp || generation !== directoryGeneration) return false;
+      directorySorter?.reset(generation, revision, sortField, sortDirection);
       directoryNextCursor = resp.next_cursor;
       const firstSnapshot = new Promise<boolean>((resolve) => {
         firstDirectorySnapshotGeneration = generation;
@@ -1105,6 +1060,7 @@ export function createFileWorkspace() {
       if (!firstVisible || generation !== directoryGeneration) return false;
       currentFolderId = normalizedFolderId;
       parentId = normalizeDirectoryId(resp.parent_id);
+      currentDirectoryEffectiveMask = typeof resp.effective_mask === 'number' ? resp.effective_mask : null;
       if (resp.has_more) {
         if (!resp.next_cursor) throw new Error('Directory page reported more items without a cursor.');
         void continueDirectoryLoad(generation, resp.next_cursor);
@@ -1112,6 +1068,21 @@ export function createFileWorkspace() {
       return true;
     } catch (e) {
       if (generation !== directoryGeneration) return false;
+      options?.onError?.(e);
+      if (options?.suppressNotFoundError && serverErrorStatus(e) === 404) {
+        if (preserveOnError) {
+          folders = previousFolders;
+          documents = previousDocuments;
+          currentDirectoryEffectiveMask = previousEffectiveMask;
+          directoryLoadedCount = previousLoadedCount;
+          directoryNextCursor = previousNextCursor;
+          directoryLoadPhase = previousPhase === 'initial-loading' ? 'complete' : previousPhase;
+          commitSelection(previousSelectedFolders, previousSelectedDocuments);
+        } else {
+          directoryLoadPhase = 'idle';
+        }
+        return false;
+      }
       directoryLoadError = formatDirectoryLoadError(e);
       directoryLoadPhase = 'partial-error';
       if (isAccessDeniedError(e)) {
@@ -1123,6 +1094,7 @@ export function createFileWorkspace() {
         folders = [];
         documents = [];
         parentId = null;
+        currentDirectoryEffectiveMask = null;
       }
       return false;
     } finally {
@@ -1136,13 +1108,17 @@ export function createFileWorkspace() {
 
   const canGoForward = $derived(navigationTimeline.cursor + 1 < navigationTimeline.entries.length);
 
-  async function navigateDirectory(snapshot: DirectoryNavigationSnapshot, historyCursor?: number): Promise<boolean> {
+  async function navigateDirectory(
+    snapshot: DirectoryNavigationSnapshot,
+    historyCursor?: number,
+    options?: { suppressNotFoundError?: boolean; onError?: (cause: unknown) => void },
+  ): Promise<boolean> {
     if (navigationBusy) return false;
     navigationBusy = true;
     closeSearchPreview();
     const previous = captureDirectoryNavigation();
     try {
-      const request = loadDirectory(snapshot.folderId, true, previous);
+      const request = loadDirectory(snapshot.folderId, true, previous, options);
       const generation = directoryGeneration;
       const visit = await resolveDirectoryVisit(
         navigationTimeline, snapshot,
@@ -1334,6 +1310,71 @@ export function createFileWorkspace() {
     if (directoryAccessDenied) await navigateDirectory(directoryAccessDenied.returnNavigation);
   }
 
+  async function jumpToTargetId(rawValue: string): Promise<boolean> {
+    const target = normalizeDirectoryId(rawValue);
+    if (target === null) {
+      const ok = await navigateDirectory({
+        folderId: null,
+        navigationRootId: null,
+        navigationRootLabel: null,
+        navHistory: [],
+      });
+      if (ok) status = translator.current('files.jumpToDirectorySuccess');
+      return ok;
+    }
+
+    let directoryError: unknown = null;
+    const ok = await navigateDirectory(
+      {
+        folderId: target,
+        navigationRootId: target,
+        navigationRootLabel: shortIdentifier(target),
+        navHistory: [],
+      },
+      undefined,
+      {
+        suppressNotFoundError: true,
+        onError: (cause) => {
+          directoryError = cause;
+        },
+      },
+    );
+    if (ok) {
+      status = translator.current('files.jumpToDirectorySuccess');
+      return true;
+    }
+    if (serverErrorStatus(directoryError) !== 404) {
+      return false;
+    }
+
+    try {
+      const docInfo = await getDocumentInfo(target);
+      const parent = normalizeDirectoryId(docInfo.parent_id);
+      const docLabel = docInfo.title?.trim() || shortIdentifier(target);
+      const parentOk = await navigateDirectory({
+        folderId: parent,
+        navigationRootId: parent,
+        navigationRootLabel: parent === null ? null : shortIdentifier(parent),
+        navHistory: [],
+      });
+      if (!parentOk) return false;
+      pendingAddressDocument = {
+        id: target,
+        label: docLabel,
+        parentId: parent,
+      };
+      await revealPendingAddressDocument(directoryLoadPhase === 'complete');
+      return true;
+    } catch (docError) {
+      if (serverErrorStatus(docError) === 404) {
+        error = translator.current('files.jumpObjectUnavailable');
+      } else {
+        error = formatDirectoryLoadError(docError);
+      }
+      return false;
+    }
+  }
+
   async function handleJumpToDirectory() {
     if (navigationUnavailable) return;
     const value = await dialogStore.prompt({
@@ -1345,12 +1386,7 @@ export function createFileWorkspace() {
       selectOnOpen: true,
     });
     if (value === null) return;
-    const target = normalizeDirectoryId(value);
-    const ok = await navigateDirectory({
-      folderId: target, navigationRootId: target,
-      navigationRootLabel: target === null ? null : shortIdentifier(target), navHistory: [],
-    });
-    if (ok) status = translator.current('files.jumpToDirectorySuccess');
+    await jumpToTargetId(value);
   }
 
   function sumSelectedDocumentSize(ids: ReadonlySet<string>) {
@@ -1469,6 +1505,78 @@ export function createFileWorkspace() {
     return id ? fileListIndex.documentById.get(id) ?? null : null;
   });
 
+  const selectedFolders = $derived(
+    [...selectedFolderIds]
+      .map((id) => fileListIndex.folderById.get(id))
+      .filter((folder): folder is ServerDirectoryEntry => folder !== undefined),
+  );
+
+  const selectedDocuments = $derived(
+    [...selectedDocumentIds]
+      .map((id) => fileListIndex.documentById.get(id))
+      .filter((doc): doc is ServerDocumentEntry => doc !== undefined),
+  );
+
+  const canCreateDirectoryInCurrentFolder = $derived(
+    hasEffectiveOp(currentDirectoryEffectiveMask, EFFECTIVE_OP.CREATE_DIRECTORY),
+  );
+
+  const canCreateDocumentInCurrentFolder = $derived(
+    hasEffectiveOp(currentDirectoryEffectiveMask, EFFECTIVE_OP.CREATE_DOCUMENT),
+  );
+
+  const canUploadToCurrentFolder = $derived(
+    canCreateDocumentInCurrentFolder || canCreateDirectoryInCurrentFolder,
+  );
+
+  const canListDeletedInCurrentFolder = $derived(
+    hasEffectiveOp(currentDirectoryEffectiveMask, EFFECTIVE_OP.LIST_DELETED),
+  );
+
+  const canAccessCurrentDirectoryDacl = $derived(
+    canAccessDacl(currentDirectoryEffectiveMask),
+  );
+
+  const canReadCurrentDirectoryMetadata = $derived(
+    hasEffectiveOp(currentDirectoryEffectiveMask, EFFECTIVE_OP.READ_METADATA),
+  );
+
+  const canDownloadSelection = $derived(
+    totalSelected > 0
+      && selectedDocuments.every((doc) => hasEffectiveOp(doc.effective_mask, EFFECTIVE_OP.READ_CONTENT))
+      && selectedFolders.every((folder) => hasEffectiveOp(folder.effective_mask, EFFECTIVE_OP.LIST_DIRECTORY)),
+  );
+
+  const canRenameSelection = $derived(
+    totalSelected === 1
+      && ((selectedFolder !== null && hasEffectiveOp(selectedFolder.effective_mask, EFFECTIVE_OP.RENAME))
+        || (selectedDocument !== null && hasEffectiveOp(selectedDocument.effective_mask, EFFECTIVE_OP.RENAME))),
+  );
+
+  const canMoveSelection = $derived(
+    totalSelected > 0
+      && selectedFolders.every((folder) => hasEffectiveOp(folder.effective_mask, EFFECTIVE_OP.REPARENT))
+      && selectedDocuments.every((doc) => hasEffectiveOp(doc.effective_mask, EFFECTIVE_OP.REPARENT)),
+  );
+
+  const canManageSelectionAccessRules = $derived(
+    totalSelected === 1
+      ? (selectedFolder !== null && canAccessDacl(selectedFolder.effective_mask))
+      : totalSelected > 1
+        && selectedFolders.every((folder) => canWriteDacl(folder.effective_mask))
+        && selectedDocuments.every((doc) => canWriteDacl(doc.effective_mask)),
+  );
+
+  const canDeleteSelection = $derived(
+    totalSelected > 0
+      && selectedFolders.every((folder) => hasEffectiveOp(folder.effective_mask, EFFECTIVE_OP.DELETE))
+      && selectedDocuments.every((doc) => hasEffectiveOp(doc.effective_mask, EFFECTIVE_OP.DELETE)),
+  );
+
+  const batchMoveDestinationMask = $derived(
+    requiredMoveDestinationMask(selectedFolderIds.size > 0, selectedDocumentIds.size > 0),
+  );
+
   const statusBarPrimary = $derived(
     directoryLoadPhase === 'complete' || directoryLoadPhase === 'idle'
       ? translator.current('workspace.itemCount', { values: { count: totalVisibleSelectable } })
@@ -1487,103 +1595,132 @@ export function createFileWorkspace() {
             : '',
   );
 
-  const fileCommandActions = $derived.by<CommandAction[]>(() => [
-    { id: 'new-folder', label: translator.current('files.createFolder'), icon: 'createNewFolder', run: handleCreateFolder },
-    { id: 'upload-files', label: translator.current('files.uploadFiles'), icon: 'uploadFile', run: handleUploadFiles },
-    { id: 'upload-folder', label: translator.current('files.uploadFolder'), icon: 'folderUpload', run: handleUploadFolder },
-    {
-      id: 'download-selected',
-      label: translator.current('files.downloadSelected'),
-      icon: 'download',
-      visible: totalSelected > 0,
-      disabled: batchBusy,
-      dividerBefore: true,
-      run: handleDownloadSelected,
-    },
-    {
-      id: 'open',
-      label: translator.current('files.openLocal'),
-      icon: 'openInNew',
-      compact: true,
-      disabled: batchBusy || totalSelected !== 1 || !selectedDocument,
-      run: handleOpenSelected,
-    },
-    {
-      id: 'rename-selected',
-      label: translator.current('files.rename'),
-      icon: 'edit',
-      visible: totalSelected === 1,
-      disabled: batchBusy || !canRenameSelected(),
-      run: handleRenameSelected,
-    },
-    {
-      id: 'move-selected',
-      label: translator.current('files.moveSelected'),
-      icon: 'driveFileMove',
-      visible: totalSelected > 0,
-      disabled: batchBusy || !hasPermission('move'),
-      run: handleMoveSelected,
-    },
-    {
-      id: 'access-rules-selected',
-      label: translator.current('files.setPermissions'),
-      icon: 'settings',
-      visible: totalSelected > 1 || !!selectedFolder,
-      disabled: batchBusy || loading || !hasPermission('set_access_rules'),
-      run: handleBatchAccessRules,
-    },
-    {
-      id: 'delete-selected',
-      label: translator.current('common.delete'),
-      icon: 'delete',
-      tone: 'danger',
-      visible: totalSelected > 0,
-      disabled: batchBusy || !canDeleteSelection(),
-      run: handleDeleteSelected,
-    },
-    {
-      id: 'selection-mode',
-      label: translator.current('files.select'),
-      icon: 'checklist',
-      compact: true,
-      active: selectMode,
-      dividerBefore: true,
-      run: toggleSelectMode,
-    },
-    {
-      id: 'select-all',
-      label: allVisibleSelected ? translator.current('files.selectNone') : translator.current('files.selectAll'),
-      icon: allVisibleSelected ? 'clearAll' : 'selectAll',
-      active: allVisibleSelected,
-      visible: selectMode,
-      disabled: totalVisibleSelectable === 0,
-      run: toggleAllVisibleSelection,
-    },
-    {
-      id: 'jump',
-      label: translator.current('files.jumpToDirectory'),
-      icon: 'folderEye',
-      compact: true,
-      run: handleJumpToDirectory,
-    },
-    {
-      id: 'details',
-      label: translator.current('workspace.details'),
-      icon: 'info',
-      compact: true,
-      active: detailsOpen,
-      run: () => { detailsOpen = !detailsOpen; },
-    },
-    {
-      id: 'trash',
-      label: translator.current('workspace.recycleBin'),
-      icon: 'deleteSweep',
-      compact: true,
-      dividerBefore: true,
-      disabled: batchBusy || !hasPermission('list_deleted_items'),
-      run: handleNavigateTrash,
-    },
-  ]);
+  const fileCommandActions = $derived.by<CommandAction[]>(() => {
+    const selectionActions: CommandAction[] = [
+      {
+        id: 'download-selected',
+        label: translator.current('files.downloadSelected'),
+        icon: 'download',
+        visible: canDownloadSelection,
+        disabled: batchBusy,
+        run: handleDownloadSelected,
+      },
+      {
+        id: 'open',
+        label: translator.current('files.openLocal'),
+        icon: 'openInNew',
+        compact: true,
+        disabled: batchBusy || totalSelected !== 1 || !selectedDocument,
+        run: handleOpenSelected,
+      },
+
+      {
+        id: 'rename-selected',
+        label: translator.current('files.rename'),
+        icon: 'edit',
+        visible: canRenameSelection,
+        disabled: batchBusy || totalSelected !== 1,
+        run: handleRenameSelected,
+      },
+      {
+        id: 'move-selected',
+        label: translator.current('files.moveSelected'),
+        icon: 'driveFileMove',
+        visible: canMoveSelection,
+        disabled: batchBusy,
+        run: handleMoveSelected,
+      },
+      {
+        id: 'access-rules-selected',
+        label: selectedFolder && !canWriteDacl(selectedFolder.effective_mask)
+          ? translator.current('files.accessRules')
+          : translator.current('files.setPermissions'),
+        icon: 'settings',
+        visible: canManageSelectionAccessRules,
+        disabled: batchBusy || loading,
+        run: handleBatchAccessRules,
+      },
+      {
+        id: 'delete-selected',
+        label: translator.current('common.delete'),
+        icon: 'delete',
+        tone: 'danger',
+        visible: canDeleteSelection,
+        disabled: batchBusy,
+        run: handleDeleteSelected,
+      },
+    ];
+    const firstVisibleSelection = selectionActions.find((action) => action.visible !== false);
+    if (firstVisibleSelection) firstVisibleSelection.dividerBefore = true;
+
+    return [
+      {
+        id: 'new-folder',
+        label: translator.current('files.createFolder'),
+        icon: 'createNewFolder',
+        visible: canCreateDirectoryInCurrentFolder,
+        run: handleCreateFolder,
+      },
+      {
+        id: 'upload-files',
+        label: translator.current('files.uploadFiles'),
+        icon: 'uploadFile',
+        visible: canCreateDocumentInCurrentFolder,
+        run: handleUploadFiles,
+      },
+      {
+        id: 'upload-folder',
+        label: translator.current('files.uploadFolder'),
+        icon: 'folderUpload',
+        visible: canCreateDirectoryInCurrentFolder,
+        run: handleUploadFolder,
+      },
+      ...selectionActions,
+      {
+        id: 'selection-mode',
+        label: translator.current('files.select'),
+        icon: 'checklist',
+        compact: true,
+        active: selectMode,
+        dividerBefore: true,
+        run: toggleSelectMode,
+      },
+      {
+        id: 'select-all',
+        label: allVisibleSelected ? translator.current('files.selectNone') : translator.current('files.selectAll'),
+        icon: allVisibleSelected ? 'clearAll' : 'selectAll',
+        active: allVisibleSelected,
+        visible: selectMode,
+        disabled: totalVisibleSelectable === 0,
+        run: toggleAllVisibleSelection,
+      },
+      {
+        id: 'jump',
+        label: translator.current('files.jumpToDirectory'),
+        icon: 'arrowStepIn',
+        compact: true,
+        run: handleJumpToDirectory,
+      },
+      {
+        id: 'details',
+        label: translator.current('workspace.details'),
+        icon: 'info',
+        compact: true,
+        active: detailsOpen,
+        run: () => { detailsOpen = !detailsOpen; },
+      },
+      {
+        id: 'trash',
+        label: translator.current('workspace.recycleBin'),
+        icon: 'deleteSweep',
+        compact: true,
+        visible: canListDeletedInCurrentFolder,
+        dividerBefore: true,
+        disabled: batchBusy,
+        run: handleNavigateTrash,
+      },
+    ];
+  });
 
   $effect(() => {
     const open = detailsOpen;
@@ -1617,7 +1754,7 @@ export function createFileWorkspace() {
       if (isAccessDeniedError(cause)) {
         documentAccessDenied = { name: doc.title, id: doc.id, accessedAt: Date.now() };
       } else {
-        error = formatError(cause);
+        error = formatUserFacingError(cause);
       }
     }
   }
@@ -1701,7 +1838,7 @@ export function createFileWorkspace() {
         if (isAccessDeniedError(cause)) {
           documentAccessDenied = { name: doc.title, id: doc.id, accessedAt: Date.now() };
         } else {
-          error = formatError(cause);
+          error = formatUserFacingError(cause);
         }
         return 'failed';
       }
@@ -1789,7 +1926,7 @@ export function createFileWorkspace() {
       if (isAccessDeniedError(cause)) {
         documentAccessDenied = { name: doc.title, id: doc.id, accessedAt: Date.now() };
       } else {
-        error = formatError(cause);
+        error = formatUserFacingError(cause);
       }
     }
   }
@@ -1800,7 +1937,7 @@ export function createFileWorkspace() {
     try {
       await cancelDownload(taskId);
     } catch (cause) {
-      error = formatError(cause);
+      error = formatUserFacingError(cause);
     }
   }
 
@@ -1810,7 +1947,7 @@ export function createFileWorkspace() {
     try {
       await cancelDownload(task.task_id);
     } catch (cause) {
-      error = formatError(cause);
+      error = formatUserFacingError(cause);
     }
   }
 
@@ -1897,15 +2034,14 @@ export function createFileWorkspace() {
     }
   }
 
-  function handleFilePageShortcut(event: KeyboardEvent) {
-    const target = event.target;
-    if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return;
-    if (hasBlockingFilesDialog()) return;
-    const shortcut = fileManagerShortcutFor(event);
-    if (!shortcut) return;
-
-    executeFileManagerShortcut(shortcut, event);
-  }
+  type FileManagerShortcut =
+    | 'go-parent'
+    | 'refresh'
+    | 'create-folder'
+    | 'select-all'
+    | 'clear-selection'
+    | 'delete-selection'
+    | 'rename-selection';
 
   function executeFileManagerShortcut(shortcut: FileManagerShortcut, event: KeyboardEvent) {
     if (shortcut === 'go-parent') {
@@ -1916,17 +2052,17 @@ export function createFileWorkspace() {
       if (!navigationUnavailable) void loadDirectory(currentFolderId, true);
     } else if (shortcut === 'create-folder') {
       event.preventDefault();
-      if (!loading && !batchBusy) void handleCreateFolder();
+      if (!loading && !batchBusy && canCreateDirectoryInCurrentFolder) void handleCreateFolder();
     } else if (shortcut === 'select-all') {
       event.preventDefault();
       selectAllVisible();
     } else if (shortcut === 'clear-selection' && totalSelected > 0) {
       event.preventDefault();
       deselectAll();
-    } else if (shortcut === 'delete-selection' && totalSelected > 0 && canDeleteSelection()) {
+    } else if (shortcut === 'delete-selection' && canDeleteSelection) {
       event.preventDefault();
       void handleDeleteSelected();
-    } else if (shortcut === 'rename-selection' && totalSelected === 1 && canRenameSelected()) {
+    } else if (shortcut === 'rename-selection' && canRenameSelection) {
       event.preventDefault();
       void handleRenameSelected();
     }
@@ -1934,15 +2070,6 @@ export function createFileWorkspace() {
 
   function hasPermission(...permissions: string[]) {
     return permissions.some((permission) => authStore.permissions.includes(permission));
-  }
-
-  function canRenameSelected() {
-    return selectedFolder ? hasPermission('rename_directory') : selectedDocument ? hasPermission('rename_document') : false;
-  }
-
-  function canDeleteSelection() {
-    return (selectedFolderIds.size === 0 || hasPermission('delete_directory'))
-      && (selectedDocumentIds.size === 0 || hasPermission('delete_document'));
   }
 
   async function handleRenameSelected() {
@@ -1970,6 +2097,31 @@ export function createFileWorkspace() {
     }
 
     const selectedName = selectedFolder?.name ?? selectedDocument?.title ?? '';
+    if (selectedFolder && !hasEffectiveOp(selectedFolder.effective_mask, EFFECTIVE_OP.READ_METADATA)) {
+      detailModel = {
+        title: selectedFolder.name,
+        subtitle: translator.current('files.directory'),
+        icon: 'folder',
+        rows: [
+          { label: translator.current('files.directoryId'), value: selectedFolder.id },
+          { label: translator.current('files.created'), value: formatDate(selectedFolder.created_time) },
+        ],
+      };
+      return;
+    }
+    if (selectedDocument && !hasEffectiveOp(selectedDocument.effective_mask, EFFECTIVE_OP.READ_METADATA)) {
+      detailModel = {
+        title: selectedDocument.title,
+        subtitle: translator.current('files.document'),
+        icon: 'filePresent',
+        rows: [
+          { label: translator.current('files.documentId'), value: selectedDocument.id },
+          { label: translator.current('files.size'), value: formatBytes(selectedDocument.size) },
+          { label: translator.current('files.modified'), value: formatDate(selectedDocument.last_modified) },
+        ],
+      };
+      return;
+    }
     detailModel = { title: selectedName, icon: selectedFolder ? 'folder' : 'filePresent', loading: true, rows: [] };
     try {
       if (selectedFolder) {
@@ -2005,7 +2157,7 @@ export function createFileWorkspace() {
       }
     } catch (detailError) {
       if (requestId !== detailRequestId) return;
-      detailModel = { title: selectedName, icon: selectedFolder ? 'folder' : 'filePresent', error: formatError(detailError), rows: [] };
+      detailModel = { title: selectedName, icon: selectedFolder ? 'folder' : 'filePresent', error: formatUserFacingError(detailError), rows: [] };
     }
   }
 
@@ -2069,6 +2221,7 @@ export function createFileWorkspace() {
           id: 'download-selection',
           label: translator.current('files.downloadSelected'),
           icon: 'download',
+          hidden: !canDownloadSelection,
           disabled: batchBusy,
           onSelect: handleDownloadSelected,
         },
@@ -2076,15 +2229,16 @@ export function createFileWorkspace() {
           id: 'move-selection',
           label: translator.current('files.moveSelected'),
           icon: 'driveFileMove',
-          disabled: batchBusy || !hasPermission('move'),
+          hidden: !canMoveSelection,
+          disabled: batchBusy,
           onSelect: handleMoveSelected,
         },
         {
           id: 'access-rules-selection',
           label: translator.current('files.setPermissions'),
           icon: 'settings',
+          hidden: !canManageSelectionAccessRules,
           disabled: batchBusy || loading,
-          requiredPermissions: ['set_access_rules'],
           onSelect: () => handleBatchAccessRules(targetKey),
         },
         { type: 'divider' },
@@ -2093,7 +2247,8 @@ export function createFileWorkspace() {
           shortcuts: FILE_SHORTCUTS.delete,
           label: translator.current('common.delete'),
           icon: 'delete',
-          disabled: batchBusy || !canDeleteSelection(),
+          hidden: !canDeleteSelection,
+          disabled: batchBusy,
           danger: true,
           onSelect: handleDeleteSelected,
         },
@@ -2119,47 +2274,39 @@ export function createFileWorkspace() {
           shortcuts: FILE_SHORTCUTS.createFolder,
           label: translator.current('files.createFolder'),
           icon: 'createNewFolder',
+          hidden: !canCreateDirectoryInCurrentFolder,
           onSelect: handleCreateFolder,
         },
         {
           id: 'upload-folder-here',
           label: translator.current('files.uploadFolder'),
           icon: 'folderUpload',
+          hidden: !canCreateDirectoryInCurrentFolder,
           onSelect: handleUploadFolder,
         },
         {
           id: 'upload-files-here',
           label: translator.current('files.uploadFiles'),
           icon: 'uploadFile',
+          hidden: !canCreateDocumentInCurrentFolder,
           onSelect: handleUploadFiles,
         },
         { type: 'divider' },
         {
-          id: 'authorize-current-directory',
-          label: translator.current('files.authorize'),
-          icon: 'lockPerson',
-          requiredPermissions: ['manage_access'],
-          onSelect: () => handleAuthorize('directory', directoryId, directoryName),
-        },
-        {
-          id: 'view-current-directory-access',
-          label: translator.current('files.viewAccessEntries'),
-          icon: 'listAlt',
-          requiredPermissions: ['view_access_entries'],
-          onSelect: () => handleViewAccessEntries('directory', directoryId, directoryName),
-        },
-        {
           id: 'current-directory-rules',
-          label: translator.current('files.setPermissions'),
+          label: canWriteDacl(currentDirectoryEffectiveMask)
+            ? translator.current('files.setPermissions')
+            : translator.current('files.accessRules'),
           icon: 'settings',
-          requiredPermissions: ['set_access_rules'],
-          onSelect: () => handleSetAccessRules('directory', directoryId, directoryName),
+          hidden: !canAccessCurrentDirectoryDacl,
+          onSelect: () => handleSetAccessRules('directory', directoryId, directoryName, currentDirectoryEffectiveMask),
         },
         { type: 'divider' },
         {
           id: 'current-directory-properties',
           label: translator.current('files.properties'),
           icon: 'info',
+          hidden: !canReadCurrentDirectoryMetadata,
           onSelect: () => handleDirectoryProperties(directoryId, directoryName, null),
         },
       ];
@@ -2169,6 +2316,7 @@ export function createFileWorkspace() {
 
     if (contextMenu.kind === 'document') {
       const doc = contextMenu.item as ServerDocumentEntry;
+      const mask = doc.effective_mask;
       const record = documentToRecord(doc, currentFolderId);
       const favorite = isFavoriteRecord(userPreference, record);
       return [
@@ -2177,6 +2325,7 @@ export function createFileWorkspace() {
           shortcuts: FILE_SHORTCUTS.activate,
           label: translator.current('common.download'),
           icon: 'download',
+          hidden: !hasEffectiveOp(mask, EFFECTIVE_OP.READ_CONTENT),
           onSelect: () => handleDownload(doc),
         },
         {
@@ -2192,14 +2341,14 @@ export function createFileWorkspace() {
           shortcuts: FILE_SHORTCUTS.rename,
           label: translator.current('files.rename'),
           icon: 'edit',
-          requiredPermissions: ['rename_document'],
+          hidden: !hasEffectiveOp(mask, EFFECTIVE_OP.RENAME),
           onSelect: () => handleRenameDocument(doc),
         },
         {
           id: 'move-document',
           label: translator.current('files.move'),
           icon: 'driveFileMove',
-          requiredPermissions: ['move'],
+          hidden: !hasEffectiveOp(mask, EFFECTIVE_OP.REPARENT),
           onSelect: () => handleMoveDocument(doc),
         },
         {
@@ -2207,37 +2356,25 @@ export function createFileWorkspace() {
           shortcuts: FILE_SHORTCUTS.delete,
           label: translator.current('common.delete'),
           icon: 'delete',
-          requiredPermissions: ['delete_document'],
+          hidden: !hasEffectiveOp(mask, EFFECTIVE_OP.DELETE),
           onSelect: () => handleDeleteSingle('document', doc),
           danger: true,
         },
         { type: 'divider' },
         {
-          id: 'authorize-document',
-          label: translator.current('files.authorize'),
-          icon: 'lockPerson',
-          requiredPermissions: ['manage_access'],
-          onSelect: () => handleAuthorize('document', doc.id, doc.title),
-        },
-        {
-          id: 'view-document-access',
-          label: translator.current('files.viewAccessEntries'),
-          icon: 'listAlt',
-          requiredPermissions: ['view_access_entries'],
-          onSelect: () => handleViewAccessEntries('document', doc.id, doc.title),
-        },
-        {
           id: 'document-rules',
-          label: translator.current('files.setPermissions'),
+          label: canWriteDacl(mask)
+            ? translator.current('files.setPermissions')
+            : translator.current('files.accessRules'),
           icon: 'settings',
-          requiredPermissions: ['set_access_rules'],
-          onSelect: () => handleSetAccessRules('document', doc.id, doc.title),
+          hidden: !canAccessDacl(mask),
+          onSelect: () => handleSetAccessRules('document', doc.id, doc.title, mask),
         },
         {
           id: 'edit-document-tags',
           label: translator.current('files.editTags'),
           icon: 'label',
-          requiredPermissions: ['view_metadata', 'set_metadata_tags'],
+          hidden: !hasEffectiveOp(mask, EFFECTIVE_OP.WRITE_METADATA),
           onSelect: () => handleEditDocumentTags(doc),
         },
         { type: 'divider' },
@@ -2245,13 +2382,14 @@ export function createFileWorkspace() {
           id: 'upload-document-revision',
           label: translator.current('files.uploadNewVersion'),
           icon: 'uploadFile',
+          hidden: !hasEffectiveOp(mask, EFFECTIVE_OP.WRITE_CONTENT),
           onSelect: () => handleUploadNewVersion(doc),
         },
         {
           id: 'view-document-revisions',
           label: translator.current('files.viewRevisions'),
           icon: 'history',
-          requiredPermissions: ['list_revisions'],
+          hidden: !hasEffectiveOp(mask, EFFECTIVE_OP.LIST_REVISIONS),
           onSelect: () => handleViewRevisions(doc),
         },
         { type: 'divider' },
@@ -2259,12 +2397,14 @@ export function createFileWorkspace() {
           id: 'document-properties',
           label: translator.current('files.properties'),
           icon: 'info',
+          hidden: !hasEffectiveOp(mask, EFFECTIVE_OP.READ_METADATA),
           onSelect: () => handleDocumentProperties(doc),
         },
       ];
     }
 
     const folder = contextMenu.item as ServerDirectoryEntry;
+    const mask = folder.effective_mask;
     const record = directoryToRecord(folder, currentFolderId);
     const favorite = isFavoriteRecord(userPreference, record);
     return [
@@ -2273,12 +2413,14 @@ export function createFileWorkspace() {
         shortcuts: FILE_SHORTCUTS.activate,
         label: translator.current('common.open'),
         icon: 'folderOpen',
+        hidden: !hasEffectiveOp(mask, EFFECTIVE_OP.LIST_DIRECTORY),
         onSelect: () => handleNavigate(folder.id, folder.name),
       },
       {
         id: 'download-folder',
         label: translator.current('common.download'),
         icon: 'download',
+        hidden: !hasEffectiveOp(mask, EFFECTIVE_OP.LIST_DIRECTORY),
         disabled: batchBusy,
         onSelect: () => handleDownloadFolder(folder),
       },
@@ -2295,14 +2437,14 @@ export function createFileWorkspace() {
         shortcuts: FILE_SHORTCUTS.rename,
         label: translator.current('files.rename'),
         icon: 'edit',
-        requiredPermissions: ['rename_directory'],
+        hidden: !hasEffectiveOp(mask, EFFECTIVE_OP.RENAME),
         onSelect: () => handleRenameFolder(folder),
       },
       {
         id: 'move-folder',
         label: translator.current('files.move'),
         icon: 'driveFileMove',
-        requiredPermissions: ['move'],
+        hidden: !hasEffectiveOp(mask, EFFECTIVE_OP.REPARENT),
         onSelect: () => handleMoveFolder(folder),
       },
       {
@@ -2310,37 +2452,26 @@ export function createFileWorkspace() {
         shortcuts: FILE_SHORTCUTS.delete,
         label: translator.current('common.delete'),
         icon: 'delete',
-        requiredPermissions: ['delete_directory'],
+        hidden: !hasEffectiveOp(mask, EFFECTIVE_OP.DELETE),
         onSelect: () => handleDeleteSingle('folder', folder),
         danger: true,
       },
       { type: 'divider' },
       {
-        id: 'authorize-folder',
-        label: translator.current('files.authorize'),
-        icon: 'lockPerson',
-        requiredPermissions: ['manage_access'],
-        onSelect: () => handleAuthorize('directory', folder.id, folder.name),
-      },
-      {
-        id: 'view-folder-access',
-        label: translator.current('files.viewAccessEntries'),
-        icon: 'listAlt',
-        requiredPermissions: ['view_access_entries'],
-        onSelect: () => handleViewAccessEntries('directory', folder.id, folder.name),
-      },
-      {
         id: 'folder-rules',
-        label: translator.current('files.setPermissions'),
+        label: canWriteDacl(mask)
+          ? translator.current('files.setPermissions')
+          : translator.current('files.accessRules'),
         icon: 'settings',
-        requiredPermissions: ['set_access_rules'],
-        onSelect: () => handleSetAccessRules('directory', folder.id, folder.name),
+        hidden: !canAccessDacl(mask),
+        onSelect: () => handleSetAccessRules('directory', folder.id, folder.name, mask),
       },
       { type: 'divider' },
       {
         id: 'folder-properties',
         label: translator.current('files.properties'),
         icon: 'info',
+        hidden: !hasEffectiveOp(mask, EFFECTIVE_OP.READ_METADATA),
         onSelect: () => handleFolderProperties(folder),
       },
     ];
@@ -2445,7 +2576,7 @@ export function createFileWorkspace() {
       status = translator.current('files.moved');
       await refreshDirectory(refreshTarget);
     } catch (err) {
-      error = formatError(err);
+      error = formatUserFacingError(err);
       moveTargetDialog = { ...dialog, saving: false };
     }
   }
@@ -2472,7 +2603,7 @@ export function createFileWorkspace() {
       status = translator.current('files.batchMoved', { values: { count: selectedDocuments.length + selectedFolders.length } });
       await refreshDirectory(refreshTarget);
     } catch (err) {
-      error = formatError(err);
+      error = formatUserFacingError(err);
       batchMoveDialog = { excludedDirectoryIds: selectedFolders, saving: false };
     }
   }
@@ -2482,12 +2613,30 @@ export function createFileWorkspace() {
     for (const id of items.folderIds) await moveDirectory(id, targetFolderId);
   }
 
+  function canDropItems(items: FileTableDragItems, targetFolderId: string): boolean {
+    const allMovable =
+      items.folderIds.every((id) =>
+        hasEffectiveOp(fileListIndex.folderById.get(id)?.effective_mask, EFFECTIVE_OP.REPARENT),
+      )
+      && items.documentIds.every((id) =>
+        hasEffectiveOp(fileListIndex.documentById.get(id)?.effective_mask, EFFECTIVE_OP.REPARENT),
+      );
+    if (!allMovable) return false;
+    const targetFolder = fileListIndex.folderById.get(targetFolderId);
+    if (!targetFolder) return false;
+    const requiredMask = requiredMoveDestinationMask(
+      items.folderIds.length > 0,
+      items.documentIds.length > 0,
+    );
+    return hasAllEffectiveOps(targetFolder.effective_mask, requiredMask);
+  }
+
   async function handleDropMove(items: FileTableDragItems, targetFolderId: string) {
     if (
       dropMoveBusy
-      || !hasPermission('move')
       || items.folderIds.includes(targetFolderId)
       || items.folderIds.length + items.documentIds.length === 0
+      || !canDropItems(items, targetFolderId)
     ) return;
 
     dropMoveBusy = true;
@@ -2505,7 +2654,7 @@ export function createFileWorkspace() {
       const accessDenied = isAccessDeniedError(err);
       // Reload because an earlier item in a multi-item move may have succeeded.
       await refreshDirectory(refreshTarget);
-      if (!accessDenied) error = formatError(err);
+      if (!accessDenied) error = formatUserFacingError(err);
     } finally {
       dropMoveBusy = false;
     }
@@ -2525,12 +2674,19 @@ export function createFileWorkspace() {
         { label: translator.current('files.creator'), value: info.metadata?.creator ?? '-' },
         { label: translator.current('files.lastModifiedBy'), value: info.metadata?.last_modified_by ?? '-' },
         { label: translator.current('files.tags'), value: formatList(info.metadata?.tags) },
-        { label: translator.current('files.accessRules'), value: formatUnknown(info.info_code ? null : info.access_rules) },
       ];
     });
   }
 
   async function handleEditDocumentTags(doc: ServerDocumentEntry) {
+    if (!hasEffectiveOp(doc.effective_mask, EFFECTIVE_OP.READ_METADATA)) {
+      documentTagsDialog = {
+        documentId: doc.id,
+        title: doc.title,
+        tags: [],
+      };
+      return;
+    }
     await runFileAction(async () => {
       const info = await getDocumentInfo(doc.id);
       documentTagsDialog = {
@@ -2584,108 +2740,37 @@ export function createFileWorkspace() {
         { label: translator.current('files.childCount'), value: String(info.count_of_child ?? '-') },
         { label: translator.current('files.created'), value: formatDate(info.created_time ?? fallbackCreatedTime) },
         { label: translator.current('files.parentId'), value: info.parent_id ?? '-' },
-        { label: translator.current('files.accessRules'), value: formatUnknown(info.info_code ? null : info.access_rules) },
       ];
     });
   }
 
-  async function handleViewAccessEntries(
-    objectType: ServerObjectType,
-    objectId: string,
-    objectName: string,
-  ) {
-    await runFileAction(async () => {
-      const entries = await viewAccessEntries(objectType, objectId);
-      accessEntriesDialog = {
-        title: translator.current('files.accessEntriesFor', { values: { name: objectName } }),
-        objectType,
-        objectId,
-        entries,
-      };
-    });
-  }
-
-  async function handleRevokeAccess(entryId: number) {
-    if (!accessEntriesDialog) return;
-    const refreshTarget = captureDirectoryRefreshTarget();
-    await runFileAction(async () => {
-      await revokeAccess(entryId);
-      accessEntriesDialog = {
-        ...accessEntriesDialog!,
-        entries: await viewAccessEntries(
-          accessEntriesDialog!.objectType,
-          accessEntriesDialog!.objectId,
-        ),
-      };
-      status = translator.current('files.accessRevoked');
-      await refreshDirectory(refreshTarget);
-    });
-  }
-
-  async function handleAuthorize(
-    targetType: ServerObjectType,
-    targetIdentifier: string,
-    targetName: string,
-  ) {
-    authorizeDialog = {
-      title: translator.current('files.authorizeTitle', { values: { name: targetName } }),
-      targetType,
-      targetIdentifier,
-      targetName,
-      saving: false,
-    };
-  }
-
-  async function handleSubmitAuthorize(value: AccessGrantFormValue) {
-    if (!authorizeDialog) return;
-    const refreshTarget = captureDirectoryRefreshTarget();
-    const dialog = authorizeDialog;
-    authorizeDialog = { ...dialog, saving: true };
-    error = null;
-
-    try {
-      await grantAccess(
-        value.entityIdentifier,
-        value.entityType,
-        dialog.targetType,
-        dialog.targetIdentifier,
-        value.accessTypes,
-        value.startTime,
-        value.endTime,
-      );
-      authorizeDialog = null;
-      status = translator.current('files.accessGrantedTo', {
-        values: {
-          entity: value.entityIdentifier,
-          name: dialog.targetName,
-        },
-      });
-      await refreshDirectory(refreshTarget);
-    } catch (err) {
-      error = formatError(err);
-      authorizeDialog = { ...dialog, saving: false };
-    }
-  }
-
   function handleBatchAccessRules(contextItemKey: string | null = null) {
-    if (totalSelected < 2 && !selectedFolder) return;
+    if (!canManageSelectionAccessRules) return;
     const targets: BatchRulesTarget[] = [
-      ...[...selectedFolderIds].map((objectId) => ({
-        objectType: 'directory' as const,
-        objectId,
-        name: fileListIndex.folderById.get(objectId)?.name ?? objectId,
-      })),
-      ...[...selectedDocumentIds].map((objectId) => ({
-        objectType: 'document' as const,
-        objectId,
-        name: fileListIndex.documentById.get(objectId)?.title ?? objectId,
-      })),
+      ...[...selectedFolderIds].map((objectId) => {
+        const folder = fileListIndex.folderById.get(objectId);
+        return {
+          objectType: 'directory' as const,
+          objectId,
+          name: folder?.name ?? objectId,
+          effectiveMask: folder?.effective_mask,
+        };
+      }),
+      ...[...selectedDocumentIds].map((objectId) => {
+        const doc = fileListIndex.documentById.get(objectId);
+        return {
+          objectType: 'document' as const,
+          objectId,
+          name: doc?.title ?? objectId,
+          effectiveMask: doc?.effective_mask,
+        };
+      }),
     ];
     openBatchAccessRules(targets, contextItemKey);
   }
 
   function openBatchAccessRules(targets: BatchRulesTarget[], contextItemKey: string | null = null) {
-    if (!targets.length || batchBusy || loading || !hasPermission('set_access_rules')) return;
+    if (!targets.length || batchBusy || loading) return;
     batchAccessRulesDialog = {
       targets,
       identity: { server: serverStateStore.remoteAddress, userId: authStore.userId },
@@ -2701,7 +2786,6 @@ export function createFileWorkspace() {
       server: serverStateStore.remoteAddress,
       userId: authStore.userId,
       loggedIn: authStore.isLoggedIn,
-      permitted: hasPermission('set_access_rules'),
       connected: serverStateStore.connected,
       lockdown: serverStateStore.lockdown,
       bypassLockdown: hasPermission('bypass_lockdown'),
@@ -2734,47 +2818,115 @@ export function createFileWorkspace() {
     objectType: ServerObjectType,
     objectId: string,
     objectName: string,
+    effectiveMask?: number | null,
   ) {
     if (objectType === 'directory') {
-      openBatchAccessRules([{ objectType, objectId, name: objectName }]);
+      openBatchAccessRules([
+        {
+          objectType,
+          objectId,
+          name: objectName,
+          ...(typeof effectiveMask === 'number' ? { effectiveMask } : {}),
+        },
+      ]);
       return;
     }
-    await runFileAction(async () => {
-      const current = await getAccessRules(objectType, objectId);
+    if (!canReadDacl(effectiveMask) && canWriteDacl(effectiveMask)) {
       accessRulesDialog = {
         title: translator.current('files.ruleManagerTitle', { values: { name: objectName } }),
         objectType,
         objectId,
-        rules: current.rules ?? {},
-        inheritParent: Boolean(current.inherit),
+        dacl: 'inherit on;\n',
+        annotatedDacl: null,
+        fingerprint: null,
+        readOnly: false,
         saving: false,
+        serverDiagnostics: [],
+      };
+      return;
+    }
+    await runFileAction(async () => {
+      const current = await getNodeDacl(objectType, objectId, true);
+      const resolvedMask = typeof current.effective_mask === 'number'
+        ? current.effective_mask
+        : effectiveMask;
+      accessRulesDialog = {
+        title: translator.current('files.ruleManagerTitle', { values: { name: objectName } }),
+        objectType,
+        objectId,
+        dacl: current.dacl ?? '',
+        annotatedDacl: current.annotated_dacl ?? null,
+        fingerprint: current.fingerprint ?? null,
+        readOnly: !canWriteDacl(resolvedMask),
+        saving: false,
+        serverDiagnostics: [],
       };
     });
   }
 
-  async function handleSaveAccessRules(
-    accessRules: AccessRulesRecord,
-    inheritParent: boolean,
-  ) {
+  async function handleSaveAccessRules(dacl: string, _intent?: 'ok' | 'apply') {
     if (!accessRulesDialog) return;
     const refreshTarget = captureDirectoryRefreshTarget();
     const dialog = accessRulesDialog;
-    accessRulesDialog = { ...dialog, saving: true };
+    accessRulesDialog = { ...dialog, saving: true, serverDiagnostics: [] };
     error = null;
 
-    try {
-      await setAccessRules(
-        dialog.objectType,
-        dialog.objectId,
-        accessRules,
-        inheritParent,
-      );
+    const commitDacl = async (allowSelfLockout: boolean) => {
+      const result = await setNodeDacl(dialog.objectType, dialog.objectId, dacl, allowSelfLockout);
+      const warningDiags = result.diagnostics?.filter((d) => d.severity !== 'error') ?? [];
+      if (warningDiags.length > 0) {
+        notificationStore.warning(warningDiags.map((d) => d.message).join('; '));
+      }
       accessRulesDialog = null;
       status = translator.current('files.accessRulesSaved');
       await refreshDirectory(refreshTarget);
+    };
+
+    try {
+      await commitDacl(false);
     } catch (err) {
-      error = formatError(err);
-      accessRulesDialog = { ...dialog, saving: false };
+      const parsed = parseCaclSaveError(err);
+      if (parsed?.isSelfLockout) {
+        const confirmed = await dialogStore.confirm({
+          title: translator.current('files.cacl.selfLockoutTitle'),
+          message: translator.current('files.cacl.selfLockoutMessage'),
+          confirmLabel: translator.current('files.cacl.selfLockoutConfirm'),
+          cancelLabel: translator.current('common.cancel'),
+          danger: true,
+        });
+        if (!confirmed) {
+          accessRulesDialog = {
+            ...dialog,
+            dacl,
+            saving: false,
+            serverDiagnostics: parsed.diagnostics,
+          };
+          return;
+        }
+        try {
+          await commitDacl(true);
+          return;
+        } catch (retryErr) {
+          const retryParsed = parseCaclSaveError(retryErr);
+          error = formatUserFacingError(retryErr);
+          accessRulesDialog = {
+            ...dialog,
+            dacl,
+            saving: false,
+            serverDiagnostics: retryParsed?.diagnostics ?? [],
+          };
+          return;
+        }
+      }
+      if (!parsed || parsed.diagnostics.length === 0) {
+        error = formatUserFacingError(err);
+      }
+      accessRulesDialog = {
+        ...dialog,
+        dacl,
+        saving: false,
+        serverDiagnostics: parsed?.diagnostics ?? [],
+      };
     }
   }
 
@@ -2808,9 +2960,11 @@ export function createFileWorkspace() {
         await uploadNewRevision(doc.id, selected);
         await refreshDirectory(refreshTarget);
         if (revisionsDialog?.documentId === doc.id) {
+          const result = await listRevisions(doc.id);
           revisionsDialog = {
             ...revisionsDialog,
-            entries: await listRevisions(doc.id),
+            entries: result.revisions,
+            effectiveMask: result.effective_mask ?? revisionsDialog.effectiveMask,
           };
         }
       } finally {
@@ -2821,23 +2975,41 @@ export function createFileWorkspace() {
 
   async function handleViewRevisions(doc: ServerDocumentEntry) {
     await runFileAction(async () => {
-      const entries = await listRevisions(doc.id);
+      const result = await listRevisions(doc.id);
       revisionsDialog = {
         title: translator.current('files.revisionsFor', { values: { name: doc.title } }),
         documentId: doc.id,
         filename: doc.title,
-        entries,
+        entries: result.revisions,
+        effectiveMask: result.effective_mask ?? doc.effective_mask ?? null,
       };
     });
   }
 
   async function refreshRevisionsDialog() {
     if (!revisionsDialog) return;
+    const result = await listRevisions(revisionsDialog.documentId);
     revisionsDialog = {
       ...revisionsDialog,
-      entries: await listRevisions(revisionsDialog.documentId),
+      entries: result.revisions,
+      effectiveMask: result.effective_mask ?? revisionsDialog.effectiveMask,
     };
   }
+
+  function canDownloadRevision(revision: RevisionEntry): boolean {
+    return canDownloadRevisionMask(
+      revisionsDialog?.effectiveMask,
+      Boolean(revision.is_current),
+    );
+  }
+
+  const canSetCurrentRevision = $derived(
+    hasEffectiveOp(revisionsDialog?.effectiveMask, EFFECTIVE_OP.SET_CURRENT_REVISION),
+  );
+
+  const canDeleteRevision = $derived(
+    canDeleteRevisionMask(revisionsDialog?.effectiveMask, authStore.permissions),
+  );
 
   async function handleDownloadRevision(revision: RevisionEntry) {
     if (!revisionsDialog) return;
@@ -2867,7 +3039,7 @@ export function createFileWorkspace() {
     try {
       await action();
     } catch (err) {
-      error = formatError(err);
+      error = formatUserFacingError(err);
     }
   }
 
@@ -2954,7 +3126,7 @@ export function createFileWorkspace() {
         ...folders.filter(folder => selectedFolderIds.has(folder.id)).map(folder => ({ id: folder.id, name: folder.name, kind: 'directory' as const })),
       ], selectedItemsLabel, currentFolderId);
       clearSelection();
-    } catch (e) { error = formatError(e); }
+    } catch (e) { error = formatUserFacingError(e); }
     finally { batchBusy = false; }
   }
 
@@ -2963,7 +3135,7 @@ export function createFileWorkspace() {
     batchBusy = true;
     error = null;
     try { await startDirectoryDownload([{ id: folder.id, name: folder.name, kind: 'directory' }], folder.name || translator.current('tasks.folderBatch'), folder.id); }
-    catch (e) { error = formatError(e); }
+    catch (e) { error = formatUserFacingError(e); }
     finally { batchBusy = false; }
   }
 
@@ -3044,6 +3216,7 @@ export function createFileWorkspace() {
   const DROP_BATCH_DEDUP_WINDOW_MS = 1000;
 
   async function handleDroppedUploadPaths(paths: string[]) {
+    if (!canUploadToCurrentFolder) return;
     const uniquePaths = [...new Set(paths.map((path) => path.trim()).filter(Boolean))];
     if (uniquePaths.length === 0) return;
 
@@ -3095,12 +3268,13 @@ export function createFileWorkspace() {
     try {
       return await classifyUploadPath(path);
     } catch (err) {
-      error = formatError(err);
+      error = formatUserFacingError(err);
       return null;
     }
   }
 
   function handleNativeDragEnter() {
+    if (!canUploadToCurrentFolder) return;
     dragUploadActive = true;
   }
 
@@ -3110,14 +3284,14 @@ export function createFileWorkspace() {
   }
 
   function handleHtmlDragEnter(event: DragEvent) {
-    if (!hasFileDrag(event)) return;
+    if (!canUploadToCurrentFolder || !hasFileDrag(event)) return;
     event.preventDefault();
     dragUploadDepth += 1;
     dragUploadActive = true;
   }
 
   function handleHtmlDragOver(event: DragEvent) {
-    if (!hasFileDrag(event)) return;
+    if (!canUploadToCurrentFolder || !hasFileDrag(event)) return;
     event.preventDefault();
     if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
     dragUploadActive = true;
@@ -3130,7 +3304,7 @@ export function createFileWorkspace() {
   }
 
   async function handleHtmlDrop(event: DragEvent) {
-    if (!hasFileDrag(event)) return;
+    if (!canUploadToCurrentFolder || !hasFileDrag(event)) return;
     event.preventDefault();
     dragUploadDepth = 0;
     dragUploadActive = false;
@@ -3165,7 +3339,7 @@ export function createFileWorkspace() {
     try {
       listing = await listDirectory(targetFolderId);
     } catch (err) {
-      error = formatError(err);
+      error = formatUserFacingError(err);
       return;
     }
 
@@ -3254,7 +3428,7 @@ export function createFileWorkspace() {
           },
         );
       } catch (err) {
-        error = formatError(err);
+        error = formatUserFacingError(err);
         return;
       }
       if (resolver.cancelled) return;
@@ -3291,7 +3465,7 @@ export function createFileWorkspace() {
       if (result.failed.length) {
         error = translator.current('tasks.batchEnqueueFailed', { values: { count: result.failed.length } }) + '\n' + result.failed.map(item => `${requests.find(r => r.uploadId === item.id)?.fileName ?? item.id}: ${item.error}`).join('\n');
       }
-    } catch (err) { error = formatError(err); }
+    } catch (err) { error = formatUserFacingError(err); }
   }
 
   function createUploadId() {
@@ -3316,27 +3490,28 @@ export function createFileWorkspace() {
     return value?.length ? value.join(', ') : translator.current('common.none');
   }
 
-  function clearSearchPreviewDebounce() {
-    if (!searchPreviewDebounce) return;
-    clearTimeout(searchPreviewDebounce);
-    searchPreviewDebounce = null;
-  }
-
   function updateSearchPreviewPanelPosition() {
     if (!searchPreviewRoot || typeof window === 'undefined') {
       searchPreviewPanelStyle = '';
+      searchPreviewListMaxHeight = 'min(364px, 52vh)';
       return;
     }
 
     const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+    const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
     const margin = 16;
-    const width = Math.max(0, Math.min(720, viewportWidth - margin * 2));
     const rect = searchPreviewRoot.getBoundingClientRect();
+    const preferredWidth = Math.max(rect.width, 460);
+    const width = Math.max(0, Math.min(preferredWidth, viewportWidth - margin * 2));
     const maxLeft = Math.max(margin, viewportWidth - width - margin);
     const left = Math.min(Math.max(rect.right - width, margin), maxLeft);
-    const top = rect.bottom + 8;
+    const top = rect.bottom + 6;
+    const availableHeight = viewportHeight > 0
+      ? Math.max(160, Math.min(364, Math.floor(viewportHeight - top - margin)))
+      : 364;
 
     searchPreviewPanelStyle = `left: ${Math.round(left)}px; top: ${Math.round(top)}px; width: ${Math.round(width)}px;`;
+    searchPreviewListMaxHeight = `${availableHeight}px`;
   }
 
   function queueSearchPreviewPanelPosition() {
@@ -3349,7 +3524,7 @@ export function createFileWorkspace() {
     if (searchPreviewPositionFrame !== null) return;
     searchPreviewPositionFrame = requestAnimationFrame(() => {
       searchPreviewPositionFrame = null;
-      if (searchPreview.open) updateSearchPreviewPanelPosition();
+      if (searchPreviewOpen) updateSearchPreviewPanelPosition();
     });
   }
 
@@ -3359,44 +3534,51 @@ export function createFileWorkspace() {
     searchPreviewPositionFrame = null;
   }
 
-  function closeSearchPreview() {
-    clearSearchPreviewDebounce();
+  function closeSearchPreview(dismiss = false) {
     clearSearchPreviewPanelPosition();
-    searchPreviewRunId += 1;
-    searchPreview.open = false;
-    searchPreview.loading = false;
-    searchPreview.loadingMore = false;
+    searchPreviewController.stopLoading();
+    if (dismiss) {
+      searchPreviewDismissed = true;
+    } else {
+      searchBoxFocused = false;
+      searchPreviewDismissed = false;
+    }
     searchPreviewActiveIndex = -1;
   }
 
-  function resetSearchPreviewResults() {
-    searchPreview.results = null;
-    searchPreview.error = null;
-    searchPreview.loadingMore = false;
+  function handleSearchBoxFocusIn() {
+    if (!canUseServerSearch) return;
+    const wasFocused = searchBoxFocused;
+    searchBoxFocused = true;
+    if (!wasFocused && searchPreviewHasQuery) {
+      searchPreviewDismissed = false;
+      queueSearchPreviewPanelPosition();
+      if (
+        !searchPreviewController.state.results
+        || searchPreviewController.state.query !== searchQuery.trim()
+      ) {
+        searchPreviewController.schedule(true);
+      }
+    }
   }
 
-  function openSearchPreview() {
-    if (!canUseServerSearch) return;
-    searchPreview.open = true;
-    queueSearchPreviewPanelPosition();
-    scheduleSearchPreview();
+  function handleSearchBoxFocusOut(event: FocusEvent) {
+    const container = event.currentTarget as HTMLElement;
+    const nextTarget = event.relatedTarget as Node | null;
+    if (nextTarget && container.contains(nextTarget)) return;
+    closeSearchPreview();
   }
 
   function focusFilesSearchInput() {
     if (!canUseServerSearch) return;
-    const target = searchDialog.open ? searchDialogInput : searchInput;
+    const target = searchView.open ? searchViewInput : searchInput;
     target?.focus({ preventScroll: true });
     target?.select();
-    if (!searchDialog.open) {
-      openSearchPreview();
-    }
   }
 
   function hasBlockingFilesDialog() {
     return Boolean(
       detailTitle
-      || accessEntriesDialog
-      || authorizeDialog
       || accessRulesDialog
       || batchAccessRulesDialog
       || moveTargetDialog
@@ -3419,27 +3601,30 @@ export function createFileWorkspace() {
     if (event?.currentTarget instanceof HTMLInputElement) {
       searchQuery = event.currentTarget.value;
     }
+    searchPreviewDismissed = false;
+    searchPreviewActiveIndex = -1;
     if (!searchPreviewHasQuery) {
-      resetSearchPreviewResults();
-      searchPreview.open = false;
-      searchPreview.loading = false;
+      searchPreviewController.clearDebounce();
+      searchPreviewController.resetResults(true);
       return;
     }
-    searchPreview.open = true;
     queueSearchPreviewPanelPosition();
-    scheduleSearchPreview();
+    searchPreviewController.schedule();
   }
 
   function handleSearchKeydown(event: KeyboardEvent) {
     if (!canUseServerSearch) return;
     if (event.key === 'Escape') {
-      closeSearchPreview();
+      if (searchPreviewOpen) {
+        event.preventDefault();
+        closeSearchPreview(true);
+      }
       return;
     }
 
-    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && searchPreviewRows.length > 0) {
+    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && searchPreviewHasQuery && searchPreviewRows.length > 0) {
       event.preventDefault();
-      if (!searchPreview.open) openSearchPreview();
+      searchPreviewDismissed = false;
       const delta = event.key === 'ArrowDown' ? 1 : -1;
       const start = searchPreviewActiveIndex < 0 ? (delta > 0 ? -1 : 0) : searchPreviewActiveIndex;
       searchPreviewActiveIndex = (start + delta + searchPreviewRows.length) % searchPreviewRows.length;
@@ -3447,7 +3632,7 @@ export function createFileWorkspace() {
       return;
     }
 
-    if ((event.key === 'Home' || event.key === 'End') && searchPreview.open && searchPreviewRows.length > 0) {
+    if ((event.key === 'Home' || event.key === 'End') && searchPreviewOpen && searchPreviewRows.length > 0) {
       event.preventDefault();
       searchPreviewActiveIndex = event.key === 'Home' ? 0 : searchPreviewRows.length - 1;
       document.getElementById(`files-search-preview-option-${searchPreviewActiveIndex}`)?.scrollIntoView({ block: 'nearest' });
@@ -3456,305 +3641,59 @@ export function createFileWorkspace() {
 
     if (event.key === 'Enter') {
       event.preventDefault();
-      if (searchPreview.open && searchPreviewActiveIndex >= 0) {
+      if (searchPreviewOpen && searchPreviewActiveIndex >= 0) {
         const row = searchPreviewRows[searchPreviewActiveIndex];
-        if (row.kind === 'directory') void navigateToSearchDirectory(row.directory);
-        else void navigateToSearchDocument(row.document);
-        return;
-      }
-      openSearchDialog(true);
-    }
-  }
-
-  function scheduleSearchPreview(immediate = false) {
-    if (!canUseServerSearch) {
-      closeSearchPreview();
-      return;
-    }
-    const hadSettledResults = searchPreview.results !== null;
-    const hadPendingPreview =
-      searchPreview.loading || searchPreview.loadingMore || searchPreviewDebounce !== null;
-    clearSearchPreviewDebounce();
-
-    const query = searchQuery.trim();
-    if (!query) {
-      resetSearchPreviewResults();
-      searchPreview.loading = false;
-      return;
-    }
-
-    if (!searchPreview.searchDocuments && !searchPreview.searchDirectories) {
-      searchPreview.loading = false;
-      searchPreview.loadingMore = false;
-      searchPreview.error = translator.current('files.searchTypeRequired');
-      return;
-    }
-
-    const runId = ++searchPreviewRunId;
-    const shouldLoadImmediately = immediate || (!hadSettledResults && !hadPendingPreview);
-    searchPreview.open = true;
-    queueSearchPreviewPanelPosition();
-    searchPreview.error = null;
-    searchPreview.loading = shouldLoadImmediately ? searchPreview.loading : !hadSettledResults;
-    searchPreview.loadingMore = false;
-    const load = () => {
-      searchPreviewDebounce = null;
-      void loadSearchPreviewPage({ cursor: null, reset: true, runId });
-    };
-
-    if (shouldLoadImmediately) {
-      load();
-    } else {
-      searchPreviewDebounce = setTimeout(load, SEARCH_PREVIEW_DEBOUNCE_MS);
-    }
-  }
-
-  async function loadSearchPreviewPage({
-    cursor,
-    reset,
-    runId,
-  }: {
-    cursor: string | null;
-    reset: boolean;
-    runId: number;
-  }) {
-    if (!canUseServerSearch) return;
-    const query = searchQuery.trim();
-    if (!query || (!searchPreview.searchDocuments && !searchPreview.searchDirectories)) {
-      searchPreview.loading = false;
-      searchPreview.loadingMore = false;
-      return;
-    }
-
-    const searchDocuments = searchPreview.searchDocuments;
-    const searchDirectories = searchPreview.searchDirectories;
-    const sortBy = searchSortByParam(searchPreview.sortBy);
-    const sortOrder = searchPreview.sortOrder;
-
-    if (reset) {
-      searchPreview.loading = true;
-      searchPreview.loadingMore = false;
-    } else {
-      searchPreview.loadingMore = true;
-    }
-
-    try {
-      const page = await searchFiles(query, {
-        pageSize: SEARCH_PREVIEW_PAGE_SIZE,
-        cursor,
-        sortBy,
-        sortOrder,
-        searchDocuments,
-        searchDirectories,
-      });
-      if (runId !== searchPreviewRunId) return;
-
-      searchPreview.query = query;
-      searchPreview.results = reset || !searchPreview.results
-        ? page
-        : mergeSearchResults(searchPreview.results, page);
-      searchPreview.loading = false;
-      searchPreview.loadingMore = false;
-      searchPreview.error = null;
-    } catch (e) {
-      if (runId !== searchPreviewRunId) return;
-      searchPreview.loading = false;
-      searchPreview.loadingMore = false;
-      if (handleSearchPermissionError(e)) return;
-      searchPreview.error = formatError(e);
-    }
-  }
-
-  function loadMoreSearchPreview() {
-    if (!canUseServerSearch) return;
-    const results = searchPreview.results;
-    if (
-      !results?.has_more
-      || !results.next_cursor
-      || searchQuery.trim() !== searchPreview.query
-      || searchPreview.loading
-      || searchPreview.loadingMore
-    ) {
-      return;
-    }
-
-    const runId = ++searchPreviewRunId;
-    void loadSearchPreviewPage({ cursor: results.next_cursor, reset: false, runId });
-  }
-
-  function handleSearchPreviewScroll(event: Event) {
-    const target = event.currentTarget as HTMLElement;
-    const distanceToBottom = target.scrollHeight - target.scrollTop - target.clientHeight;
-    if (distanceToBottom <= SEARCH_PREVIEW_SCROLL_THRESHOLD) {
-      loadMoreSearchPreview();
-    }
-  }
-
-  function updateSearchPreviewOptions() {
-    if (!canUseServerSearch) return;
-    if (!searchPreview.open && searchPreviewHasQuery) {
-      searchPreview.open = true;
-    }
-    scheduleSearchPreview(true);
-  }
-
-  function setSearchPreviewSort(field: SortField) {
-    searchPreview.sortBy = field;
-    updateSearchPreviewOptions();
-  }
-
-  function toggleSearchPreviewSortOrder() {
-    searchPreview.sortOrder = searchPreview.sortOrder === 'asc' ? 'desc' : 'asc';
-    updateSearchPreviewOptions();
-  }
-
-  function setSearchDialogSort(field: SortField) {
-    if (searchDialog.sortBy === field) return;
-    searchDialog.sortBy = field;
-    rerunSearchDialogIfReady();
-  }
-
-  function toggleSearchDialogSortOrder() {
-    searchDialog.sortOrder = searchDialog.sortOrder === 'asc' ? 'desc' : 'asc';
-    rerunSearchDialogIfReady();
-  }
-
-  function rerunSearchDialogIfReady() {
-    if (!searchDialog.query.trim()) return;
-    if (!searchDialog.searchDocuments && !searchDialog.searchDirectories) return;
-    void runServerSearch();
-  }
-
-  function searchSortLabel(field: SortField) {
-    return field === 'name'
-      ? translator.current('files.searchSortName')
-      : field === 'size'
-        ? translator.current('files.searchSortSize')
-        : translator.current('files.searchSortModified');
-  }
-
-  function searchSortByParam(field: SortField) {
-    return field === 'modified' ? 'last_modified' : field;
-  }
-
-  function searchResultDate(row: SearchResultRow) {
-    return row.kind === 'directory'
-      ? formatDate(row.directory.created_time)
-      : formatDate(row.document.last_modified ?? null);
-  }
-
-  function openSearchDialog(runImmediately = false) {
-    if (!canUseServerSearch) return;
-    const query = searchQuery.trim() ? searchQuery : searchPreview.query;
-    closeSearchPreview();
-    searchDialog.open = true;
-    searchDialog.query = query;
-    searchDialog.resultQuery = '';
-    searchDialog.searchDocuments = searchPreview.searchDocuments;
-    searchDialog.searchDirectories = searchPreview.searchDirectories;
-    searchDialog.sortBy = searchPreview.sortBy;
-    searchDialog.sortOrder = searchPreview.sortOrder;
-    searchDialog.loading = false;
-    searchDialog.results = null;
-
-    if (runImmediately) {
-      void runServerSearch();
-    }
-  }
-
-  function emptySearchResults(): SearchFilesResponse {
-    return {
-      documents: [],
-      directories: [],
-      total_count: 0,
-      page_size: SERVER_SEARCH_PAGE_SIZE,
-      next_cursor: null,
-      has_more: false,
-    };
-  }
-
-  function mergeSearchResults(
-    previous: SearchFilesResponse,
-    page: SearchFilesResponse,
-  ): SearchFilesResponse {
-    return {
-      ...page,
-      documents: [...previous.documents, ...page.documents],
-      directories: [...previous.directories, ...page.directories],
-      total_count: previous.total_count + page.total_count,
-    };
-  }
-
-  async function runServerSearch() {
-    if (!canUseServerSearch) return;
-    const query = searchDialog.query.trim();
-    if (!query) {
-      error = translator.current('files.searchQueryRequired');
-      return;
-    }
-    if (!searchDialog.searchDocuments && !searchDialog.searchDirectories) {
-      error = translator.current('files.searchTypeRequired');
-      return;
-    }
-
-    const runId = ++searchRunId;
-    const searchDocuments = searchDialog.searchDocuments;
-    const searchDirectories = searchDialog.searchDirectories;
-    const sortBy = searchSortByParam(searchDialog.sortBy);
-    const sortOrder = searchDialog.sortOrder;
-    let cursor: string | null = null;
-    let combined = emptySearchResults();
-
-    searchDialog = { ...searchDialog, resultQuery: query, loading: true, results: null };
-    try {
-      while (true) {
-        const results = await searchFiles(query, {
-          pageSize: SERVER_SEARCH_PAGE_SIZE,
-          cursor,
-          sortBy,
-          sortOrder,
-          searchDocuments,
-          searchDirectories,
-        });
-        if (runId !== searchRunId) return;
-
-        combined = mergeSearchResults(combined, results);
-        searchDialog = { ...searchDialog, results: combined, loading: results.has_more };
-
-        if (!results.has_more) break;
-        cursor = results.next_cursor;
-        if (!cursor) {
-          throw new Error('Server reported more search results without a cursor.');
+        if (row) {
+          if (row.kind === 'directory') void navigateToSearchDirectory(row.directory);
+          else void navigateToSearchDocument(row.document);
+          return;
         }
       }
-
-      searchDialog = { ...searchDialog, loading: false, results: combined };
-    } catch (e) {
-      if (runId !== searchRunId) return;
-      searchDialog = { ...searchDialog, loading: false };
-      if (handleSearchPermissionError(e)) return;
-      error = formatError(e);
+      if (!searchPreviewHasQuery) return;
+      openSearchView(true);
     }
   }
 
-  function handleSearchPermissionError(searchError: unknown): boolean {
-    if (serverErrorStatus(searchError) !== 403) return false;
-    searchDeniedByServer = true;
+  const handleSearchPreviewScroll = searchPreviewController.handleScroll;
+
+  function openSearchView(runImmediately = false) {
+    if (!canUseServerSearch) return;
+    const query = searchQuery.trim();
+    if (!query) return;
     closeSearchPreview();
-    closeSearchDialog();
-    notificationStore.warning(translator.current('files.searchPermissionRequired'), 5000);
-    return true;
+    searchView.openSearch({
+      query,
+      filter: 'all',
+      sortBy: 'name',
+      sortOrder: 'asc',
+      runImmediately,
+    });
   }
 
-  function closeSearchDialog() {
-    searchRunId += 1;
-    searchDialog = { ...searchDialog, open: false, loading: false };
+  function closeSearchView(restoreFocus = true) {
+    searchView.closeSearch();
+    if (restoreFocus) {
+      void tick().then(() => searchInput?.focus({ preventScroll: true }));
+    }
+  }
+
+  async function navigateToSearchParentDirectory(parentId: string, parentName?: string) {
+    if (navigationUnavailable) return;
+    closeSearchPreview();
+    closeSearchView(false);
+    const target = normalizeDirectoryId(parentId);
+    await navigateDirectory({
+      folderId: target,
+      navigationRootId: target,
+      navigationRootLabel: target === null ? null : (parentName?.trim() || shortIdentifier(target)),
+      navHistory: [],
+    });
   }
 
   async function navigateToSearchDirectory(directory: { id: string; name: string }) {
     if (navigationUnavailable) return;
     closeSearchPreview();
-    closeSearchDialog();
+    closeSearchView(false);
     const ok = await navigateDirectory({
       folderId: directory.id, navigationRootId: directory.id, navigationRootLabel: directory.name, navHistory: [],
     });
@@ -3773,7 +3712,7 @@ export function createFileWorkspace() {
   async function navigateToSearchDocument(document: { parent_id?: string | null; name?: string; title?: string }) {
     if (navigationUnavailable) return;
     closeSearchPreview();
-    closeSearchDialog();
+    closeSearchView(false);
     const parent = normalizeDirectoryId(document.parent_id);
     const ok = await navigateDirectory({
       folderId: parent, navigationRootId: parent,
@@ -3848,7 +3787,7 @@ export function createFileWorkspace() {
   }
 
   function handlePickerError(err: unknown) {
-    const message = formatError(err);
+    const message = formatUserFacingError(err);
     if (isPickerCancel(message)) return;
 
     error = message.includes('Folder picker is not implemented')
@@ -3926,7 +3865,7 @@ export function createFileWorkspace() {
         group: () => translator.current('files.title'),
         shortcuts: FILE_SHORTCUTS.createFolder,
         scope: 'page',
-        enabled: () => !loading && !batchBusy && !hasBlockingFilesDialog(),
+        enabled: () => !loading && !batchBusy && canCreateDirectoryInCurrentFolder && !hasBlockingFilesDialog(),
         handler: (event) => executeFileManagerShortcut('create-folder', event),
       },
       {
@@ -3953,7 +3892,7 @@ export function createFileWorkspace() {
         group: () => translator.current('files.title'),
         shortcuts: FILE_SHORTCUTS.delete,
         scope: 'page',
-        enabled: () => totalSelected > 0 && canDeleteSelection() && !hasBlockingFilesDialog(),
+        enabled: () => canDeleteSelection && !hasBlockingFilesDialog(),
         handler: (event) => executeFileManagerShortcut('delete-selection', event),
       },
       {
@@ -3962,7 +3901,7 @@ export function createFileWorkspace() {
         group: () => translator.current('files.title'),
         shortcuts: FILE_SHORTCUTS.rename,
         scope: 'page',
-        enabled: () => totalSelected === 1 && canRenameSelected() && !hasBlockingFilesDialog(),
+        enabled: () => canRenameSelection && !hasBlockingFilesDialog(),
         handler: (event) => executeFileManagerShortcut('rename-selection', event),
       },
     ]);
@@ -3973,13 +3912,13 @@ export function createFileWorkspace() {
       marqueeSelectionEnabled = !coarsePointer;
     }
     const handleOutsidePointerDown = (event: PointerEvent) => {
-      if (!searchPreview.open || !searchPreviewRoot || !(event.target instanceof Node)) return;
+      if (!searchPreviewOpen || !searchPreviewRoot || !(event.target instanceof Node)) return;
       if (!searchPreviewRoot.contains(event.target)) {
         closeSearchPreview();
       }
     };
     const handleSearchPreviewViewportChange = () => {
-      if (searchPreview.open) queueSearchPreviewPanelPosition();
+      if (searchPreviewOpen) queueSearchPreviewPanelPosition();
     };
 
     document.addEventListener('pointerdown', handleOutsidePointerDown, true);
@@ -4027,6 +3966,8 @@ export function createFileWorkspace() {
     const hasRequestedFolder = page.url.searchParams.has('folder');
     const requestedFolder = normalizeDirectoryId(page.url.searchParams.get('folder'));
     const requestedName = page.url.searchParams.get('name');
+    const requestedDocumentId = page.url.searchParams.get('document')?.trim() || null;
+    const requestedDocumentName = page.url.searchParams.get('documentName')?.trim() || null;
     navigationScope = currentFilePreferenceScope();
     const rememberedTimeline = fileManagerNavigationStore.restoreTimeline(navigationScope.serverAddress, navigationScope.userId);
     const initialNavigation = rememberedTimeline?.entries[rememberedTimeline.cursor] ?? {
@@ -4043,7 +3984,19 @@ export function createFileWorkspace() {
       });
       const generation = directoryGeneration;
       void visit.then((ok) => {
-        if (ok || disposed || generation !== directoryGeneration || isDeniedDirectory(requestedFolder)) return;
+        if (disposed || generation !== directoryGeneration) return;
+        if (ok) {
+          if (requestedDocumentId) {
+            pendingAddressDocument = {
+              id: requestedDocumentId,
+              label: requestedDocumentName || shortIdentifier(requestedDocumentId),
+              parentId: requestedFolder,
+            };
+            void revealPendingAddressDocument(directoryLoadPhase === 'complete');
+          }
+          return;
+        }
+        if (isDeniedDirectory(requestedFolder)) return;
         // This route has no cached rows yet. Reload the previous location when
         // an explicit URL/favorite cannot be opened, without recording a visit.
         if (navigationTimeline.entries.length === 0) navigationTimeline = recordDirectoryVisit(navigationTimeline, initialNavigation);
@@ -4071,8 +4024,9 @@ export function createFileWorkspace() {
       window.removeEventListener('resize', handleSearchPreviewViewportChange);
       window.removeEventListener('scroll', handleSearchPreviewViewportChange, true);
       unregisterKeyboardCommands();
-      clearSearchPreviewDebounce();
+      searchPreviewController.dispose();
       clearSearchPreviewPanelPosition();
+      searchView.cancel();
       if (unlisten) unlisten();
       if (unlistenDragDrop) unlistenDragDrop();
     };
@@ -4081,8 +4035,6 @@ export function createFileWorkspace() {
   return {
 
     get SORT_FIELDS() { return SORT_FIELDS; },
-    get accessEntriesDialog() { return accessEntriesDialog; },
-    set accessEntriesDialog(value) { accessEntriesDialog = value; },
     get accessRulesDialog() { return accessRulesDialog; },
     set accessRulesDialog(value) { accessRulesDialog = value; },
     get addressBar() { return addressBar; },
@@ -4090,20 +4042,23 @@ export function createFileWorkspace() {
     get addressLookupError() { return addressLookupError; },
     set addressLookupError(value) { addressLookupError = value; },
     applyMarqueeSelection,
-    get authorizeDialog() { return authorizeDialog; },
-    set authorizeDialog(value) { authorizeDialog = value; },
     get batchAccessRulesDialog() { return batchAccessRulesDialog; },
     set batchAccessRulesDialog(value) { batchAccessRulesDialog = value; },
     batchAccessRulesGuard,
     get batchMoveDialog() { return batchMoveDialog; },
     set batchMoveDialog(value) { batchMoveDialog = value; },
+    get batchMoveDestinationMask() { return batchMoveDestinationMask; },
     get breadcrumbSegments() { return breadcrumbSegments; },
+    get canDeleteRevision() { return canDeleteRevision; },
+    canDownloadRevision,
+    canDropItems,
     get canGoBack() { return canGoBack; },
     get canGoForward() { return canGoForward; },
     get canGoToParent() { return canGoToParent; },
+    get canSetCurrentRevision() { return canSetCurrentRevision; },
     get canUseServerSearch() { return canUseServerSearch; },
     closeBatchAccessRules,
-    closeSearchDialog,
+    closeSearchView,
     get contextMenu() { return contextMenu; },
     set contextMenu(value) { contextMenu = value; },
     get contextMenuItems() { return contextMenuItems; },
@@ -4165,13 +4120,13 @@ export function createFileWorkspace() {
     handleHtmlDrop,
     handleMoveToTarget,
     handleReturnFromDeniedDirectory,
-    handleRevokeAccess,
     handleSaveAccessRules,
+    handleSearchBoxFocusIn,
+    handleSearchBoxFocusOut,
     handleSearchInput,
     handleSearchKeydown,
     handleSearchPreviewScroll,
     handleSetCurrentRevision,
-    handleSubmitAuthorize,
     hasPermission,
     hideContextMenu,
     get knownAddressPath() { return knownAddressPath; },
@@ -4185,12 +4140,12 @@ export function createFileWorkspace() {
     set moveTargetDialog(value) { moveTargetDialog = value; },
     navigateToSearchDirectory,
     navigateToSearchDocument,
+    navigateToSearchParentDirectory,
     get navigationRootId() { return navigationRootId; },
     set navigationRootId(value) { navigationRootId = value; },
     get navigationUnavailable() { return navigationUnavailable; },
     get nodeLookupEnabled() { return nodeLookupEnabled; },
-    openSearchDialog,
-    openSearchPreview,
+    openSearchView,
     refreshAfterBatchAccessRules,
     recordAccessRulesHistory,
     refreshDocumentTagsEditorData,
@@ -4206,33 +4161,25 @@ export function createFileWorkspace() {
     get revisionRows() { return revisionRows; },
     get revisionsDialog() { return revisionsDialog; },
     set revisionsDialog(value) { revisionsDialog = value; },
-    runServerSearch,
     saveDocumentTags,
-    get searchDialog() { return searchDialog; },
-    set searchDialog(value) { searchDialog = value; },
-    get searchDialogInput() { return searchDialogInput; },
-    set searchDialogInput(value) { searchDialogInput = value; },
-    get searchDialogResetKey() { return searchDialogResetKey; },
     get searchInput() { return searchInput; },
     set searchInput(value) { searchInput = value; },
-    get searchPreview() { return searchPreview; },
-    set searchPreview(value) { searchPreview = value; },
+    get searchPreview() { return searchPreviewController.state; },
+    set searchPreview(value) { searchPreviewController.state = value; },
     get searchPreviewActiveIndex() { return searchPreviewActiveIndex; },
-    set searchPreviewActiveIndex(value) { searchPreviewActiveIndex = value; },
-    get searchPreviewCanSearch() { return searchPreviewCanSearch; },
     get searchPreviewHasQuery() { return searchPreviewHasQuery; },
+    get searchPreviewListMaxHeight() { return searchPreviewListMaxHeight; },
+    get searchPreviewOpen() { return searchPreviewOpen; },
     get searchPreviewPanelStyle() { return searchPreviewPanelStyle; },
     set searchPreviewPanelStyle(value) { searchPreviewPanelStyle = value; },
-    get searchPreviewResetKey() { return searchPreviewResetKey; },
     get searchPreviewRoot() { return searchPreviewRoot; },
     set searchPreviewRoot(value) { searchPreviewRoot = value; },
     get searchPreviewRows() { return searchPreviewRows; },
     get searchQuery() { return searchQuery; },
     set searchQuery(value) { searchQuery = value; },
-    searchResultDate,
-    get searchResultRows() { return searchResultRows; },
-    get searchRowHeight() { return searchRowHeight; },
-    searchSortLabel,
+    get searchView() { return searchView; },
+    get searchViewInput() { return searchViewInput; },
+    set searchViewInput(value) { searchViewInput = value; },
     get selectMode() { return selectMode; },
     set selectMode(value) { selectMode = value; },
     get undownloadedDocumentIds() { return undownloadedDocumentIds; },
@@ -4241,8 +4188,6 @@ export function createFileWorkspace() {
     get selectedFolderIds() { return selectedFolderIds; },
     set selectedFolderIds(value) { selectedFolderIds = value; },
     get selectedItemsLabel() { return selectedItemsLabel; },
-    setSearchDialogSort,
-    setSearchPreviewSort,
     setSort,
     showCurrentDirectoryContextMenu,
     showDocumentContextMenu,
@@ -4257,14 +4202,9 @@ export function createFileWorkspace() {
     sortTitle,
     get statusBarPrimary() { return statusBarPrimary; },
     get statusBarSecondary() { return statusBarSecondary; },
-    toggleSearchDialogSortOrder,
-    toggleSearchPreviewSortOrder,
-    updateSearchPreviewOptions,
     get uploadProgress() { return uploadProgress; },
     set uploadProgress(value) { uploadProgress = value; },
 
   };
 
 }
-
-export type FileWorkspaceController = ReturnType<typeof createFileWorkspace>;

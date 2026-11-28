@@ -1,8 +1,8 @@
 // CFMS Client - typed Tauri IPC wrappers.
 import { Channel, invoke } from '@tauri-apps/api/core';
-import type { AccessEntry, AccessEntityType, AccessType } from './types/access';
-import type { BatchActionResult, DirectoryFileConflictResolution, DirectoryUploadConflict, SelectedUploadDirectory, UploadConflictStrategy, UploadEnqueueRequest, UploadBatchResult, UploadTaskDto } from './types/transfers';
-import type { ListDirectoryPageResponse, ListDirectoryResponse, NodeLookupResponse, RevisionEntry, SearchFilesResponse, ServerDirectoryInfo, ServerDocumentInfo, ServerObjectType } from './types/files';
+import type { NodeDaclResponse, SetNodeDaclResponse } from './types/access';
+import type { BatchActionResult, DirectoryUploadConflict, SelectedUploadDirectory, UploadEnqueueRequest, UploadBatchResult, UploadTaskDto } from './types/transfers';
+import type { ListDirectoryPageResponse, ListDirectoryResponse, NodeLookupResponse, RevisionEntry, RevisionListResponse, SearchFilesResponse, ServerDirectoryInfo, ServerDocumentInfo, ServerObjectType } from './types/files';
 
 export interface DownloadBatchMetadata {
   batchId: string;
@@ -170,11 +170,6 @@ export async function ensureDownloadSubdirectory(
   return invoke("ensure_download_subdirectory", { relativePath });
 }
 
-/** Delete a download task from the database and remove its file from disk. */
-export async function deleteDownload(taskId: string): Promise<boolean> {
-  return invoke("delete_download", { taskId });
-}
-
 /** Check whether the download root contains a git repository. */
 export async function downloadGitPresent(): Promise<boolean> {
   return invoke("download_git_present");
@@ -281,67 +276,33 @@ export async function setDocumentTags(
   return invoke("set_document_tags", { documentId, tags });
 }
 
-export async function viewAccessEntries(
-  objectType: ServerObjectType,
-  objectIdentifier: string,
-): Promise<AccessEntry[]> {
-  const data = await invoke<{ result?: AccessEntry[] }>("view_access_entries", {
-    objectType,
-    objectIdentifier,
-  });
-  return data.result ?? [];
-}
-
-export async function revokeAccess(entryId: number): Promise<boolean> {
-  return invoke("revoke_access", { entryId });
-}
-
-export async function grantAccess(
-  entityIdentifier: string,
-  entityType: AccessEntityType,
-  targetType: ServerObjectType,
-  targetIdentifier: string,
-  accessTypes: AccessType[],
-  startTime: number,
-  endTime: number,
-): Promise<boolean> {
-  return invoke("grant_access", {
-    entityIdentifier,
-    entityType,
-    targetType,
-    targetIdentifier,
-    accessTypes,
-    startTime,
-    endTime,
-  });
-}
-
-export async function getAccessRules(
+export async function getNodeDacl(
   objectType: ServerObjectType,
   objectId: string,
-): Promise<{ rules: unknown; inherit: boolean }> {
-  return invoke("get_access_rules", { objectType, objectId });
+  annotateUsers = false,
+): Promise<NodeDaclResponse> {
+  return invoke("get_node_dacl", { objectType, objectId, annotateUsers });
 }
 
-export async function setAccessRules(
+export async function setNodeDacl(
   objectType: ServerObjectType,
   objectId: string,
-  accessRules: unknown,
-  inheritParent: boolean,
-): Promise<boolean> {
-  return invoke("set_access_rules", {
+  dacl: string,
+  allowSelfLockout = false,
+): Promise<SetNodeDaclResponse> {
+  return invoke("set_node_dacl", {
     objectType,
     objectId,
-    accessRules,
-    inheritParent,
+    dacl,
+    allowSelfLockout,
   });
 }
 
-export async function listRevisions(documentId: string): Promise<RevisionEntry[]> {
-  const data = await invoke<{ revisions?: RevisionEntry[] }>("list_revisions", {
+export async function listRevisions(documentId: string): Promise<RevisionListResponse> {
+  const data = await invoke<{ revisions?: RevisionEntry[]; effective_mask?: number }>("list_revisions", {
     documentId,
   });
-  return (data.revisions ?? []).map((revision) => ({
+  const revisions = (data.revisions ?? []).map((revision) => ({
     ...revision,
     id: String(revision.id),
     parent_id:
@@ -349,6 +310,10 @@ export async function listRevisions(documentId: string): Promise<RevisionEntry[]
         ? null
         : String(revision.parent_id),
   }));
+  return {
+    revisions,
+    ...(typeof data.effective_mask === 'number' ? { effective_mask: data.effective_mask } : {}),
+  };
 }
 
 export async function getRevision(
@@ -386,29 +351,6 @@ export async function uploadNewRevision(
   return invoke("upload_new_revision", { documentId, filePath });
 }
 
-export async function uploadDocumentFile(
-  parentId: string | null,
-  filePath: string,
-  uploadId: string,
-  conflictStrategy: UploadConflictStrategy = "fail",
-  uploadName?: string,
-): Promise<{
-  upload_id: string;
-  task_id: string | null;
-  document_id: string | null;
-  file_name: string;
-  skipped: boolean;
-  overwritten: boolean;
-}> {
-  return invoke("upload_document_file", {
-    parentId,
-    filePath,
-    uploadId,
-    conflictStrategy,
-    uploadName: uploadName ?? null,
-  });
-}
-
 export async function uploadChatRecord(
   parentId: string,
   speakerName: string,
@@ -423,30 +365,6 @@ export async function uploadChatRecord(
   overwritten: boolean;
 }> {
   return invoke('upload_chat_record', { parentId, speakerName, content, uploadId });
-}
-
-export async function uploadDirectory(
-  parentId: string | null,
-  directoryPath: string,
-  uploadId: string,
-  conflictStrategy: UploadConflictStrategy = "fail",
-  uploadName?: string,
-  conflictResolutions: DirectoryFileConflictResolution[] = [],
-): Promise<{
-  upload_id: string;
-  directory_id: string;
-  total_files: number;
-  uploaded_files: number;
-  skipped: boolean;
-}> {
-  return invoke("upload_directory", {
-    parentId,
-    directoryPath,
-    uploadId,
-    conflictStrategy,
-    conflictResolutions,
-    uploadName: uploadName ?? null,
-  });
 }
 
 export async function inspectUploadDirectoryConflicts(
@@ -513,20 +431,12 @@ export async function enqueueUploadBatch(requests: UploadEnqueueRequest[]): Prom
   return invoke("enqueue_upload_batch", { requests });
 }
 
-export async function enqueueUploadTask(request: UploadEnqueueRequest): Promise<UploadTaskDto> {
-  return invoke("enqueue_upload", { request });
-}
-
 export async function getUploadTasks(): Promise<UploadTaskDto[]> {
   return invoke("get_upload_tasks");
 }
 
 export async function retryUploadTask(uploadId: string, replacementSource?: string): Promise<UploadEnqueueRequest> {
   return invoke("retry_upload", { uploadId, replacementSource: replacementSource ?? null });
-}
-
-export async function removeUploadRecords(ids: string[]): Promise<BatchActionResult> {
-  return invoke("remove_upload_records", { ids });
 }
 
 export async function searchFiles(
@@ -549,12 +459,13 @@ export async function searchFiles(
     searchDocuments: options.searchDocuments ?? true,
     searchDirectories: options.searchDirectories ?? true,
   });
+  const items = data.items ?? [];
   return {
-    documents: data.documents ?? [],
-    directories: data.directories ?? [],
-    total_count:
-      data.total_count
-      ?? ((data.documents?.length ?? 0) + (data.directories?.length ?? 0)),
+    items,
+    total_count: data.total_count ?? items.length,
+    ...(data.parent_effective_masks !== undefined
+      ? { parent_effective_masks: data.parent_effective_masks }
+      : {}),
     page_size: data.page_size ?? options.pageSize ?? 128,
     next_cursor: data.next_cursor ?? null,
     has_more: data.has_more ?? false,

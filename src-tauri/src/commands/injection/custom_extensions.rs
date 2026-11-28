@@ -1051,13 +1051,17 @@ async fn save_current_user_preferences(
 ) -> Result<(), String> {
     let app_data_dir = state.app_data_dir.clone();
     tokio::task::spawn_blocking(move || {
-        cfms_service::user_preferences::save(
+        cfms_service::user_preferences::update(
             &app_data_dir,
             &scope.server_hash,
             &scope.username,
-            Some(&*scope.dek),
-            &preferences,
+            &scope.dek,
+            move |stored| {
+                *stored = preferences;
+                Ok(())
+            },
         )
+        .map(|_| ())
         .map_err(|e| e.to_string())
     })
     .await

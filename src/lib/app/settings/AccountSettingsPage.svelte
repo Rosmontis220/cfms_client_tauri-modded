@@ -1,26 +1,26 @@
 <script lang="ts">
-  import ChangeUsernameDialog from '$lib/features/authentication/ChangeUsernameDialog.svelte';
-  import { canSetAccountName } from '$lib/features/authentication/auth-permissions';
-  import MdOutlinedField from '$lib/shared/ui/MdOutlinedField.svelte';
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
+  import ChangeUsernameDialog from '#lib/features/authentication/ChangeUsernameDialog.svelte';
+  import { canSetAccountName } from '#lib/features/authentication/auth-permissions.ts';
+  import MdOutlinedField from '#lib/shared/ui/MdOutlinedField.svelte';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
   import { goto } from '$app/navigation';
   import { tick, untrack } from 'svelte';
   import { locale, _ as t } from 'svelte-i18n';
-  import { getUserInfo, setUserNickname, serverErrorStatus, type ManagedUserInfo } from '$lib/api';
-  import { authStore } from "$lib/features/authentication/auth-state.svelte.ts";
-import { notificationStore } from "$lib/shared/notifications/notifications.svelte.ts";
-import { serverStateStore } from "$lib/features/connection/connection-state.svelte.ts";
-  import { canSetOwnAvatar } from '$lib/features/authentication/avatar-permissions';
-  import { formatAccountTimestamp } from '$lib/features/authentication/account-profile';
-  import { copyText } from '$lib/shared/platform/clipboard';
-  import AccountPermissions from '$lib/features/authentication/AccountPermissions.svelte';
-  import UserAvatarPicker from '$lib/features/authentication/UserAvatarPicker.svelte';
-  import IconButton from '$lib/shared/ui/IconButton.svelte';
-  import AvatarPreview from '$lib/features/authentication/AvatarPreview.svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import ProgressRing from '$lib/shared/ui/ProgressRing.svelte';
-  import SettingsPageHeader from '$lib/shared/ui/SettingsPageHeader.svelte';
-  import { formatUserFacingError } from '$lib/shared/errors/user-facing-errors';
+  import { getUserInfo, setUserNickname, serverErrorStatus, type ManagedUserInfo } from '#lib/api.ts';
+  import { authStore } from "#lib/features/authentication/auth-state.svelte.ts";
+import { notificationStore } from "#lib/shared/notifications/notifications.svelte.ts";
+import { serverStateStore } from "#lib/features/connection/connection-state.svelte.ts";
+  import { canSetOwnAvatar } from '#lib/features/authentication/avatar-permissions.ts';
+  import { formatAccountTimestamp } from '#lib/features/authentication/account-profile.ts';
+  import { copyText } from '#lib/shared/platform/clipboard.ts';
+  import AccountPermissions from '#lib/features/authentication/AccountPermissions.svelte';
+  import UserAvatarPicker from '#lib/features/authentication/UserAvatarPicker.svelte';
+  import IconButton from '#lib/shared/ui/IconButton.svelte';
+  import AvatarPreview from '#lib/features/authentication/AvatarPreview.svelte';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import ProgressRing from '#lib/shared/ui/ProgressRing.svelte';
+  import SettingsPageHeader from '#lib/shared/ui/SettingsPageHeader.svelte';
+  import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
   const NICKNAME_MAX_LENGTH = 255;
   let showUsernameEditor = $state(false);
   const canChangeUsername = $derived(canSetAccountName(authStore.permissions, 'username', true));
@@ -245,7 +245,18 @@ import { serverStateStore } from "$lib/features/connection/connection-state.svel
 
       <div class="identity-actions">
         {#if canChangeUsername}
-          <FluentButton appearance="subtle" disabled={!serverStateStore.connected || authStore.postLoginPending} onclick={() => { showUsernameEditor = true; }}>{$t('protocol30.changeUsername')}</FluentButton>
+          <FluentButton data-fluent-owner="routes-home-settings-account-page"
+            type="button"
+            title={$t('settings.account.changeUsername')}
+            aria-label={$t('settings.account.changeUsername')}
+            appearance="subtle"
+            class="action-button action-button--secondary"
+            disabled={!serverStateStore.connected || authStore.postLoginPending}
+            onclick={() => { showUsernameEditor = true; }}
+          >
+            <Icon name="mention" size="18px" />
+            <span>{$t('settings.account.changeUsername')}</span>
+          </FluentButton>
         {/if}
         {#if !editingNickname && canChangeNickname}
           <FluentButton data-fluent-owner="routes-home-settings-account-page"
@@ -257,7 +268,7 @@ import { serverStateStore } from "$lib/features/connection/connection-state.svel
             appearance="subtle"
             class="action-button action-button--secondary identity-edit-button"
           >
-            <Icon name="edit" size="18px" />
+            <Icon name="scanPerson" size="18px" />
             <span>{$t('settings.account.editNickname')}</span>
           </FluentButton>
         {/if}
@@ -351,7 +362,16 @@ import { serverStateStore } from "$lib/features/connection/connection-state.svel
     {#if loadError}
       <div class="profile-error" role="alert">
         <div class="cfms-heading-copy"><strong>{$t(info ? 'settings.account.refreshFailed' : 'settings.account.loadFailed')}</strong><p>{loadError}</p></div>
-        <FluentButton appearance="outline" disabled={loading || !serverStateStore.connected} onclick={refreshProfile}>{$t('settings.account.retry')}</FluentButton>
+        <FluentButton data-fluent-owner="routes-home-settings-account-page"
+          type="button"
+          appearance="outline"
+          class="action-button action-button--secondary"
+          disabled={loading || !serverStateStore.connected}
+          onclick={refreshProfile}
+        >
+          <Icon name="refresh" size="16px" />
+          <span>{$t('settings.account.retry')}</span>
+        </FluentButton>
       </div>
     {/if}
     {#if updatedAt}<p>{$t('settings.account.lastUpdated', { values: { time: date(updatedAt) } })}</p>{/if}

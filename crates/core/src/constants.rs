@@ -8,7 +8,7 @@
 // Protocol version
 // ---------------------------------------------------------------------------
 /// Exact wire-protocol version required by this client.
-pub const PROTOCOL_VERSION: u32 = 30;
+pub const PROTOCOL_VERSION: u32 = 32;
 
 /// Oldest wire-protocol version supported by this client.
 ///
@@ -69,6 +69,9 @@ pub fn normalize_min_protocol_version_override(raw: Option<u32>) -> Option<u32> 
     }
 }
 
+/// Maximum CACL DACL source text length accepted by the server (`DACL_SOURCE_MAX_LENGTH`).
+pub const DACL_SOURCE_MAX_LENGTH: usize = 65_536;
+
 /// Protocol 25 conclusion codes returned when a file task cannot be claimed.
 pub mod file_task_claim_code {
     pub const INVALID: u32 = 46_000;
@@ -118,9 +121,6 @@ pub const ENCRYPTED_MAGIC: [u8; 4] = [0xcf, 0xe5, 0xce, 0x01];
 /// Frame header size on the wire: 4 bytes `frame_id` (BE) + 1 byte `frame_type`.
 pub const FRAME_HEADER_LEN: usize = 5;
 
-/// Prefix length used when constructing chunk nonces (8 bytes + 4 bytes index = 12).
-pub const CHUNK_NONCE_PREFIX_LEN: usize = 8;
-
 // ---------------------------------------------------------------------------
 // Transfer limits
 // ---------------------------------------------------------------------------
@@ -169,10 +169,11 @@ mod tests {
     }
 
     #[test]
-    fn supports_only_protocol_thirty() {
-        assert!(is_supported_protocol_version(30));
-        assert!(!is_supported_protocol_version(29));
+    fn supports_only_protocol_thirty_two() {
+        assert!(is_supported_protocol_version(32));
         assert!(!is_supported_protocol_version(31));
+        assert!(!is_supported_protocol_version(33));
+        assert!(!is_supported_protocol_version(30));
         assert!(!is_supported_protocol_version(27));
         assert!(!is_supported_protocol_version(28));
     }

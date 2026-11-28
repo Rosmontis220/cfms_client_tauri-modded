@@ -1,15 +1,15 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { _ as t } from 'svelte-i18n';
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import MdOutlinedField from '$lib/shared/ui/MdOutlinedField.svelte';
-  import PageHeading from '$lib/shared/ui/PageHeading.svelte';
-  import { ircStore, startIrcEvents, type IrcLine } from '$lib/irc/store.svelte';
-  import { formatIrcClock, memberRank, nickColorIndex, stripIrcFormatting } from '$lib/irc/format';
-  import { isScrolledToBottom } from '$lib/scroll-edges';
-  import { isTauriRuntime } from '$lib/tauri-runtime';
-  import type { IrcStatus } from '$lib/api/irc';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import MdOutlinedField from '#lib/shared/ui/MdOutlinedField.svelte';
+  import PageHeading from '#lib/shared/ui/PageHeading.svelte';
+  import { ircStore, startIrcEvents, type IrcLine } from '#lib/irc/store.svelte.ts';
+  import { formatIrcClock, memberRank, nickColorIndex, stripIrcFormatting } from '#lib/irc/format.ts';
+  import { isScrolledToBottom } from '#lib/scroll-edges.ts';
+  import { isTauriRuntime } from '#lib/tauri-runtime.ts';
+  import type { IrcStatus } from '#lib/api/irc.ts';
 
   const FORM_KEY = 'cfms.irc.form.v1';
   const DEFAULT_CHANNEL = '#lorelibre_s2';

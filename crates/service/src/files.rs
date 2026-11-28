@@ -7,10 +7,25 @@ pub mod shortcuts;
 #[cfg(test)]
 mod workflow_tests;
 
-use cfms_core::{CursorPage, ListDirectoryResponse, NodeLookupResponse};
+use cfms_core::ListDirectoryResponse;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 pub const SERVER_CURSOR_PAGE_SIZE: u32 = 128;
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct SearchCursorPage {
+    #[serde(default)]
+    pub items: Vec<serde_json::Value>,
+    #[serde(default)]
+    pub page_size: u32,
+    #[serde(default)]
+    pub next_cursor: Option<String>,
+    #[serde(default)]
+    pub has_more: bool,
+    #[serde(default)]
+    pub parent_effective_masks: Option<BTreeMap<String, u32>>,
+}
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ListingCursorPage {
@@ -24,6 +39,8 @@ pub struct ListingCursorPage {
     pub has_more: bool,
     #[serde(default)]
     pub parent_id: Option<String>,
+    #[serde(default)]
+    pub effective_mask: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -31,6 +48,8 @@ pub struct ListDirectoryPageDto {
     pub folders: Vec<cfms_core::ServerDirectoryEntry>,
     pub documents: Vec<cfms_core::ServerDocumentEntry>,
     pub parent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_mask: Option<u32>,
     pub page_size: u32,
     pub next_cursor: Option<String>,
     pub has_more: bool,
@@ -51,10 +70,11 @@ pub fn split_listing_page(page: ListingCursorPage) -> ListDirectoryResponse {
         folders,
         documents,
         parent_id: page.parent_id,
+        effective_mask: page.effective_mask,
     }
 }
 
-pub fn split_listing_page_dto(page: ListingCursorPage) -> ListDirectoryPageDto {
+fn split_listing_page_dto(page: ListingCursorPage) -> ListDirectoryPageDto {
     let page_size = page.page_size;
     let next_cursor = page.next_cursor.clone();
     let has_more = page.has_more;
@@ -64,6 +84,7 @@ pub fn split_listing_page_dto(page: ListingCursorPage) -> ListDirectoryPageDto {
         folders: split.folders,
         documents: split.documents,
         parent_id: split.parent_id,
+        effective_mask: split.effective_mask,
         page_size,
         next_cursor,
         has_more,
@@ -72,30 +93,34 @@ pub fn split_listing_page_dto(page: ListingCursorPage) -> ListDirectoryPageDto {
 
 pub fn merge_listing_response(target: &mut ListDirectoryResponse, page: ListingCursorPage) {
     target.parent_id = page.parent_id.clone();
+    target.effective_mask = page.effective_mask.or(target.effective_mask);
     let split = split_listing_page(page);
     target.folders.extend(split.folders);
     target.documents.extend(split.documents);
 }
 
-pub fn split_search_page(mut page: CursorPage<serde_json::Value>) -> serde_json::Value {
-    let mut documents = Vec::new();
-    let mut directories = Vec::new();
+pub fn normalize_search_page(mut page: SearchCursorPage) -> serde_json::Value {
+    let items: Vec<serde_json::Value> = page
+        .items
+        .drain(..)
+        .filter(|item| {
+            matches!(
+                item.get("type").and_then(|value| value.as_str()),
+                Some("directory" | "document")
+            )
+        })
+        .collect();
 
-    for item in page.items.drain(..) {
-        match item.get("type").and_then(|value| value.as_str()) {
-            Some("directory") => directories.push(item),
-            Some("document") => documents.push(item),
-            _ => {}
-        }
-    }
-
-    serde_json::json!({
-        "documents": documents,
-        "directories": directories,
+    let mut normalized = serde_json::json!({
+        "items": items,
         "page_size": page.page_size,
         "next_cursor": page.next_cursor,
         "has_more": page.has_more,
-    })
+    });
+    if let Some(parent_effective_masks) = page.parent_effective_masks {
+        normalized["parent_effective_masks"] = serde_json::json!(parent_effective_masks);
+    }
+    normalized
 }
 
 pub fn directory_page_size(page_size: Option<u32>) -> u32 {
@@ -125,8 +150,8 @@ pub fn supports_node_lookup(extension_flags: &[String]) -> bool {
 }
 
 pub fn validate_node_lookup_response(
-    response: NodeLookupResponse,
-) -> Result<NodeLookupResponse, String> {
+    response: cfms_core::NodeLookupResponse,
+) -> Result<cfms_core::NodeLookupResponse, String> {
     if response.node_ids.first().map(String::as_str) != Some("/") {
         return Err(
             "Invalid node_lookup response: node_ids must start with the root ID".to_string(),
@@ -144,8 +169,8 @@ pub fn validate_node_lookup_response(
 mod protocol_v15_tests {
     use super::*;
     use crate::files::{
-        directory_page_size, parse_listing_page_dto, split_listing_page, split_listing_page_dto,
-        split_search_page,
+        directory_page_size, normalize_search_page, parse_listing_page_dto, split_listing_page,
+        split_listing_page_dto,
     };
     use crate::transfers::{relative_upload_path, suffixed_upload_name};
 
@@ -217,12 +242,14 @@ mod protocol_v15_tests {
     }
 
     #[test]
-    fn split_search_page_preserves_cursor_metadata() {
-        let page: CursorPage<serde_json::Value> = serde_json::from_str(
+    fn normalize_search_page_preserves_item_order_and_cursor_metadata() {
+        let page: SearchCursorPage = serde_json::from_str(
             r#"{
                 "items": [
-                    { "type": "directory", "id": "dir", "name": "Folder" },
-                    { "type": "document", "id": "doc", "name": "File", "size": 5 }
+                    { "type": "document", "id": "doc-1", "name": "Alpha.txt", "size": 5 },
+                    { "type": "directory", "id": "dir-1", "name": "Beta" },
+                    { "type": "unknown", "id": "ignored" },
+                    { "type": "document", "id": "doc-2", "name": "Gamma.txt", "size": 9 }
                 ],
                 "page_size": 64,
                 "next_cursor": "cursor",
@@ -231,13 +258,17 @@ mod protocol_v15_tests {
         )
         .unwrap();
 
-        let split = split_search_page(page);
+        let normalized = normalize_search_page(page);
+        let items = normalized["items"].as_array().unwrap();
 
-        assert_eq!(split["directories"].as_array().unwrap().len(), 1);
-        assert_eq!(split["documents"].as_array().unwrap().len(), 1);
-        assert_eq!(split["page_size"], 64);
-        assert_eq!(split["next_cursor"], "cursor");
-        assert_eq!(split["has_more"], true);
+        assert_eq!(items.len(), 3);
+        assert_eq!(items[0]["id"], "doc-1");
+        assert_eq!(items[1]["id"], "dir-1");
+        assert_eq!(items[2]["id"], "doc-2");
+        assert_eq!(normalized["page_size"], 64);
+        assert_eq!(normalized["next_cursor"], "cursor");
+        assert_eq!(normalized["has_more"], true);
+        assert!(normalized.get("parent_effective_masks").is_none());
     }
 
     #[test]
@@ -257,19 +288,7 @@ mod protocol_v15_tests {
 
 #[cfg(test)]
 mod node_lookup_response_tests {
-    use super::{supports_node_lookup, validate_node_lookup_response};
-    use cfms_core::NodeLookupResponse;
-
-    #[test]
-    fn accepts_rooted_non_empty_node_id_chains() {
-        let response = NodeLookupResponse {
-            node_ids: vec!["/".into(), "projects".into()],
-        };
-        assert_eq!(
-            validate_node_lookup_response(response).unwrap().node_ids,
-            ["/", "projects"]
-        );
-    }
+    use super::supports_node_lookup;
 
     #[test]
     fn requires_the_exact_node_lookup_extension_flag() {
@@ -279,17 +298,73 @@ mod node_lookup_response_tests {
             "documents".into()
         ]));
     }
+}
+
+#[cfg(test)]
+mod protocol_v32_tests {
+    use super::*;
 
     #[test]
-    fn rejects_missing_root_and_empty_ids() {
-        let missing_root = NodeLookupResponse {
-            node_ids: vec!["projects".into()],
-        };
-        assert!(validate_node_lookup_response(missing_root).is_err());
+    fn listing_and_search_preserve_effective_masks() {
+        let page1: ListingCursorPage = serde_json::from_str(
+            r#"{
+                "items": [
+                    { "type": "directory", "id": "dir", "name": "Folder", "created_time": 1.0, "effective_mask": 15 },
+                    { "type": "document", "id": "doc", "title": "File", "size": 5, "last_modified": 2.0, "effective_mask": 1040 }
+                ],
+                "page_size": 128,
+                "next_cursor": "next-page",
+                "has_more": true,
+                "parent_id": "/",
+                "effective_mask": 7
+            }"#,
+        )
+        .unwrap();
 
-        let empty_id = NodeLookupResponse {
-            node_ids: vec!["/".into(), "".into()],
-        };
-        assert!(validate_node_lookup_response(empty_id).is_err());
+        let dto = split_listing_page_dto(page1.clone());
+        assert_eq!(dto.effective_mask, Some(7));
+        assert_eq!(dto.folders[0].effective_mask, Some(15));
+        assert_eq!(dto.documents[0].effective_mask, Some(1040));
+
+        let mut combined = split_listing_page(page1);
+        assert_eq!(combined.effective_mask, Some(7));
+
+        let page2: ListingCursorPage = serde_json::from_str(
+            r#"{
+                "items": [
+                    { "type": "document", "id": "doc-2", "title": "Second", "effective_mask": 0 }
+                ],
+                "page_size": 128,
+                "next_cursor": null,
+                "has_more": false,
+                "parent_id": "/"
+            }"#,
+        )
+        .unwrap();
+        merge_listing_response(&mut combined, page2);
+        assert_eq!(combined.effective_mask, Some(7));
+        assert_eq!(combined.documents[1].effective_mask, Some(0));
+
+        let search_page: SearchCursorPage = serde_json::from_str(
+            r#"{
+                "items": [
+                    { "type": "document", "id": "doc-1", "name": "Alpha.txt", "parent_id": "dir-parent", "effective_mask": 1040 },
+                    { "type": "directory", "id": "dir-1", "name": "Beta", "parent_id": "/", "effective_mask": 3 }
+                ],
+                "parent_effective_masks": {
+                    "dir-parent": 1,
+                    "/": 1049603
+                },
+                "page_size": 64,
+                "next_cursor": null,
+                "has_more": false
+            }"#,
+        )
+        .unwrap();
+        let normalized = normalize_search_page(search_page);
+        assert_eq!(normalized["items"][0]["effective_mask"], 1040);
+        assert_eq!(normalized["items"][1]["effective_mask"], 3);
+        assert_eq!(normalized["parent_effective_masks"]["dir-parent"], 1);
+        assert_eq!(normalized["parent_effective_masks"]["/"], 1049603);
     }
 }

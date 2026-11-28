@@ -1,6 +1,6 @@
 import type {
   DownloadTaskDto, DownloadTaskStatus, UploadTaskDto, UploadTaskStatus,
-} from '$lib/api';
+} from '#lib/api.ts';
 
 export type TransferSectionKey = 'attention' | 'active' | 'waiting' | 'history';
 export type TransferSectionFilter = 'all' | TransferSectionKey;
@@ -105,12 +105,6 @@ export function uploadCapabilities(task: UploadTaskDto) {
     cancel: ['pending', 'uploading', 'paused'].includes(task.status),
     removeRecord: ['completed', 'failed', 'cancelled', 'skipped', 'interrupted'].includes(task.status),
   };
-}
-
-export function sortSectionTasks<T extends { created_at: number }>(tasks: T[], section: TransferSectionKey) {
-  return [...tasks].sort((a, b) => section === 'history'
-    ? b.created_at - a.created_at
-    : a.created_at - b.created_at);
 }
 
 export function isTransferInProgress(task: { status: DownloadTaskStatus | UploadTaskStatus }) {

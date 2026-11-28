@@ -1,15 +1,15 @@
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { _ as t } from 'svelte-i18n';
-  import { open } from '$lib/shared/platform/native-dialog';
-  import { openUrl } from '$lib/shared/platform/native-opener';
+  import { open } from '#lib/shared/platform/native-dialog.ts';
+  import { openUrl } from '#lib/shared/platform/native-opener.ts';
 
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import IconButton from '$lib/shared/ui/IconButton.svelte';
-  import { DEFAULT_ROOM_NAMES, DEFAULT_USER_NAMES } from '$lib/chatbox/names';
-  import { findReplySourceSpan, type ReplySourceSpan } from '$lib/chat/reply-reference';
-  import { isScrolledToBottom, isScrolledToTop, SCROLL_EDGE_TOLERANCE } from '$lib/scroll-edges';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import IconButton from '#lib/shared/ui/IconButton.svelte';
+  import { DEFAULT_ROOM_NAMES, DEFAULT_USER_NAMES } from '#lib/chatbox/names.ts';
+  import { findReplySourceSpan, type ReplySourceSpan } from '#lib/chat/reply-reference.ts';
+  import { isScrolledToBottom, isScrolledToTop, SCROLL_EDGE_TOLERANCE } from '#lib/scroll-edges.ts';
   import {
     getDocument,
     listDirectory,
@@ -19,10 +19,10 @@
     scanLocalChatbox,
     uploadChatRecord,
     type LocalChatboxReadError,
-  } from '$lib/api/files';
-  import { isAccessDeniedError } from '$lib/api/server-errors';
-  import { authStore, notificationStore } from '$lib/stores.svelte';
-  import { formatUserFacingError } from '$lib/shared/errors/user-facing-errors';
+  } from '#lib/api/files.ts';
+  import { isAccessDeniedError } from '#lib/api/server-errors.ts';
+  import { authStore, notificationStore } from '#lib/stores.svelte.ts';
+  import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
 
   const ROOM_NAMES_KEY = 'cfms:chatbox:roomNames';
   const USER_NAMES_KEY = 'cfms:chatbox:userNames';

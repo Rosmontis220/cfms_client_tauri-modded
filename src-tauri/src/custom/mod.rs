@@ -40,7 +40,7 @@ pub(crate) use wiring::{
 /// ```ignore
 /// .invoke_handler(custom::invoke_handler![
 ///     window_backdrop::set_window_backdrop,
-///     commands::greet,
+///     commands::local_ip_addresses,
 /// ])
 /// ```
 ///
@@ -83,6 +83,10 @@ macro_rules! invoke_handler {
             $crate::commands::record_extension_schedule_run,
             $crate::commands::settings::get_protocol_version_settings,
             $crate::commands::settings::set_protocol_version_override,
+            $crate::commands::browsing::resolve_node_path,
+            $crate::commands::browsing::ensure_download_subdirectory,
+            $crate::commands::scan_migration_source,
+            $crate::commands::import_migration,
             $crate::commands::read_server_document,
             $crate::commands::scan_local_chatbox,
             $crate::commands::open_local_path,

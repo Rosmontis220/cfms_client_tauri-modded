@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@tauri-apps/api/event', () => ({ listen: mocks.listen }));
-vi.mock('$lib/api/irc', () => ({
+vi.mock('#lib/api/irc.ts', () => ({
   IRC_EVENT_CHANNEL: 'cfms:irc',
   ircConnect: mocks.connect,
   ircDisconnect: mocks.disconnect,

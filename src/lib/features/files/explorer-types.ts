@@ -1,4 +1,4 @@
-import type { IconName } from '$lib/shared/ui/icons';
+import type { IconName } from '#lib/shared/ui/icons.ts';
 
 export interface WorkspaceNavItem {
   id: string;
@@ -21,13 +21,6 @@ export interface CommandAction {
   compact?: boolean;
   dividerBefore?: boolean;
   run: () => void | Promise<void>;
-}
-
-export interface FileSelectionState {
-  focusedKey: string | null;
-  anchorKey: string | null;
-  selectedFolderIds: Set<string>;
-  selectedDocumentIds: Set<string>;
 }
 
 export interface FileDetailRow {

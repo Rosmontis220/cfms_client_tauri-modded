@@ -1,3 +1,5 @@
+import type { ServerCaclDiagnostic } from './types/access';
+
 const SERVER_STATUS_PATTERN = /\bServer returned\s+(\d{3,4})\s*:/i;
 const CORE_REJECTION_STATUS_PATTERN = /\b(?:connection rejected|server rejected request)\s*\((\d{3,4})\)\s*:/i;
 const PARENTHESIZED_STATUS_PATTERN = /^\s*\((\d{3,4})\)\s+/;
@@ -10,9 +12,14 @@ export type ServerAvailability = {
   retryAfterSeconds: number | null;
 };
 
+/** Normalize an unknown thrown value into its string message. */
+export function extractErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 /** Extract the server status code preserved in a Tauri command error string. */
 export function serverErrorStatus(error: unknown): number | null {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = extractErrorMessage(error);
   const match = message.match(SERVER_STATUS_PATTERN)
     ?? message.match(CORE_REJECTION_STATUS_PATTERN)
     ?? message.match(LOGIN_STATUS_PATTERN)
@@ -25,7 +32,7 @@ export function serverErrorStatus(error: unknown): number | null {
 
 /** Extract the structured data appended to a Tauri command error. */
 export function serverErrorData(error: unknown): Record<string, unknown> | null {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = extractErrorMessage(error);
   const markerIndex = message.lastIndexOf(ERROR_DATA_MARKER);
   if (markerIndex < 0) return null;
 
@@ -39,7 +46,7 @@ export function serverErrorData(error: unknown): Record<string, unknown> | null 
 
 /** Return the human-readable portion without the structured metadata suffix. */
 export function serverErrorMessage(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = extractErrorMessage(error);
   const markerIndex = message.lastIndexOf(ERROR_DATA_MARKER);
   return (markerIndex < 0 ? message : message.slice(0, markerIndex)).trimEnd();
 }
@@ -76,7 +83,7 @@ export function isLockdownError(error: unknown): boolean {
  */
 export function isAccessDeniedError(error: unknown): boolean {
   if (serverErrorStatus(error) === 403) return true;
-  const message = error instanceof Error ? error.message : String(error);
+  const message = extractErrorMessage(error);
   return /^\s*Access denied\s*:/i.test(message);
 }
 
@@ -101,4 +108,30 @@ export function isDocumentAccessDenied(error: unknown): boolean {
     return !CORE_REJECTION_STATUS_PATTERN.test(message);
   }
   return /^\s*Access denied\s*:/i.test(message);
+}
+
+export interface CaclSaveErrorDetails {
+  status: 400 | 409;
+  isSelfLockout: boolean;
+  diagnostics: ServerCaclDiagnostic[];
+}
+
+function isServerCaclDiagnostic(value: unknown): value is ServerCaclDiagnostic {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  return typeof record.code === 'string'
+    && typeof record.message === 'string'
+    && (record.severity === 'error' || record.severity === 'warning' || record.severity === 'info');
+}
+
+/** Extract CACL compilation diagnostics and 409 self-lockout warnings from a server error. */
+export function parseCaclSaveError(error: unknown): CaclSaveErrorDetails | null {
+  const status = serverErrorStatus(error);
+  if (status !== 400 && status !== 409) return null;
+  const data = serverErrorData(error);
+  const rawDiagnostics = Array.isArray(data?.diagnostics) ? data.diagnostics : [];
+  const diagnostics = rawDiagnostics.filter(isServerCaclDiagnostic);
+  const isSelfLockout = status === 409 && data?.self_lockout_warning === true;
+  if (!isSelfLockout && diagnostics.length === 0) return null;
+  return { status, isSelfLockout, diagnostics };
 }

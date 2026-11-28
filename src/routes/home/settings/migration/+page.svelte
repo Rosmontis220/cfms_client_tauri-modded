@@ -8,22 +8,22 @@
 
   import { _ as t } from 'svelte-i18n';
   import { onMount } from 'svelte';
-  import { relaunch } from '@tauri-apps/plugin-process';
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import MdSwitch from '$lib/shared/ui/MdSwitch.svelte';
-  import ProgressRing from '$lib/shared/ui/ProgressRing.svelte';
-  import SettingsPageHeader from '$lib/shared/ui/SettingsPageHeader.svelte';
+  import { relaunch } from '#lib/shared/platform/native-process.ts';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import MdSwitch from '#lib/shared/ui/MdSwitch.svelte';
+  import ProgressRing from '#lib/shared/ui/ProgressRing.svelte';
+  import SettingsPageHeader from '#lib/shared/ui/SettingsPageHeader.svelte';
   import {
     importMigration,
     scanMigrationSource,
     type MigrationEntrySummary,
     type MigrationReport,
     type MigrationScan,
-  } from '$lib/api';
-  import { pickDirectory } from '$lib/shared/platform/directory-picker';
-  import { formatBytes } from '$lib/shared/format/values';
-  import { notificationStore } from '$lib/stores.svelte';
+  } from '#lib/api.ts';
+  import { pickDirectory } from '#lib/shared/platform/directory-picker.ts';
+  import { formatBytes } from '#lib/shared/format/values.ts';
+  import { notificationStore } from '#lib/stores.svelte.ts';
 
   // Full literal keys keep the translation catalog check meaningful.
   const ENTRY_COPY: Record<string, { label: string; hint: string }> = {

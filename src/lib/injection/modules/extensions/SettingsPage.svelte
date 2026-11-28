@@ -1,9 +1,9 @@
 <script lang="ts">
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
-  import IconButton from '$lib/shared/ui/IconButton.svelte';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
+  import IconButton from '#lib/shared/ui/IconButton.svelte';
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
-  import { open } from '$lib/shared/platform/native-dialog';
+  import { open } from '#lib/shared/platform/native-dialog.ts';
   import { _ as t } from 'svelte-i18n';
   import {
     importExtensionPackage,
@@ -14,15 +14,15 @@
     MAINTAINER_EXTENSION_KEY_ID,
     type ExtensionCapability,
     type ExtensionInstallation,
-  } from '$lib/injection/modules/extensions/api';
-  import { extensionsStore } from '$lib/injection/modules/extensions/store.svelte';
-  import { classifyExtensionTrust, type ExtensionTrustLevel } from '$lib/injection/modules/extensions/trust';
-  import { isCustomFeatureEnabled } from '$lib/injection/registry';
-  import { authStore, notificationStore } from '$lib/stores.svelte';
-  import { isAndroidPlatform, isMobilePlatform } from '$lib/shared/platform/platform';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import ProgressRing from '$lib/shared/ui/ProgressRing.svelte';
-  import { formatUserFacingError } from '$lib/shared/errors/user-facing-errors';
+  } from '#lib/injection/modules/extensions/api.ts';
+  import { extensionsStore } from '#lib/injection/modules/extensions/store.svelte.ts';
+  import { classifyExtensionTrust, type ExtensionTrustLevel } from '#lib/injection/modules/extensions/trust.ts';
+  import { isCustomFeatureEnabled } from '#lib/injection/registry.ts';
+  import { authStore, notificationStore } from '#lib/stores.svelte.ts';
+  import { isAndroidPlatform, isMobilePlatform } from '#lib/shared/platform/platform.ts';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import ProgressRing from '#lib/shared/ui/ProgressRing.svelte';
+  import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
 
   let busy = $state<string | null>(null);
   let catalogBusy = $state(false);

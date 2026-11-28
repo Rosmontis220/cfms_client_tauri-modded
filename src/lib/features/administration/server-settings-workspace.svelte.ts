@@ -1,12 +1,12 @@
 import { untrack } from 'svelte';
 import { get } from 'svelte/store';
 import { _ as t } from 'svelte-i18n';
-import { listServerSettings, getServerSettings, updateServerSettings, getServerState, getAuthStatus, getUserInfo, serverErrorStatus, type ServerSettingDefinition, type ServerSettingsValues } from '$lib/api';
-import { authStore } from '$lib/features/authentication/auth-state.svelte';
-import { serverStateStore } from '$lib/features/connection/connection-state.svelte';
-import { dialogStore } from '$lib/shared/ui/dialogs.svelte';
-import { notificationStore } from '$lib/shared/notifications/notifications.svelte';
-import { formatUserFacingError } from '$lib/shared/errors/user-facing-errors';
+import { listServerSettings, getServerSettings, updateServerSettings, getServerState, getAuthStatus, getUserInfo, serverErrorStatus, type ServerSettingDefinition, type ServerSettingsValues } from '#lib/api.ts';
+import { authStore } from '#lib/features/authentication/auth-state.svelte.ts';
+import { serverStateStore } from '#lib/features/connection/connection-state.svelte.ts';
+import { dialogStore } from '#lib/shared/ui/dialogs.svelte.ts';
+import { notificationStore } from '#lib/shared/notifications/notifications.svelte.ts';
+import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
 import { parseSetting, settingChanges } from './server-settings';
 
 interface NamespaceState {
@@ -178,7 +178,7 @@ export function createServerSettingsWorkspace() {
       const code = serverErrorStatus(err);
       const entry = entries[activeNamespace];
       entry.needsReload = code === 409 || code === 404 || String(err).includes('CFMS_REQUEST_UNCONFIRMED');
-      const reason = translate(code === 409 ? 'serverSettings.conflict' : code === 400 ? 'serverSettings.invalid' : code === 404 ? 'serverSettings.unavailable' : code === 403 ? 'serverSettings.denied' : entry.needsReload ? 'protocol30.unconfirmed' : 'serverSettings.failed');
+      const reason = translate(code === 409 ? 'serverSettings.conflict' : code === 400 ? 'serverSettings.invalid' : code === 404 ? 'serverSettings.unavailable' : code === 403 ? 'serverSettings.denied' : entry.needsReload ? 'common.requestUnconfirmed' : 'serverSettings.failed');
       error = `${activeNamespace}: ${reason}`;
       if (savedCount) notificationStore.warning(translate('serverSettings.partiallySaved', { count: savedCount }));
       if (code === 403) {

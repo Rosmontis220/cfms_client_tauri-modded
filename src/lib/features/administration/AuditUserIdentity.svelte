@@ -3,16 +3,17 @@
   // The existing user details modal remains the destination for deeper inspection.
   import { onDestroy, tick } from 'svelte';
   import { _ as t } from 'svelte-i18n';
-  import type { ManagedUserInfo } from '$lib/api';
-  import type { AuditUserPreviewCache } from '$lib/features/authentication/audit-user-preview';
-  import { portal } from '$lib/shared/actions/portal';
-  import { copyText } from '$lib/shared/platform/clipboard';
-  import { serverErrorStatus } from '$lib/api/server-errors';
-  import { notificationStore } from "$lib/shared/notifications/notifications.svelte.ts";
-  import { menuScale } from '$lib/shared/motion/transitions';
-  import AvatarPreview from '$lib/features/authentication/AvatarPreview.svelte';
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
+  import type { ManagedUserInfo } from '#lib/api.ts';
+  import type { AuditUserPreviewCache } from '#lib/features/authentication/audit-user-preview.ts';
+  import { portal } from '#lib/shared/actions/portal.ts';
+  import { copyText } from '#lib/shared/platform/clipboard.ts';
+  import { serverErrorStatus } from '#lib/api/server-errors.ts';
+  import { notificationStore } from "#lib/shared/notifications/notifications.svelte.ts";
+  import { menuScale } from '#lib/shared/motion/transitions.ts';
+  import { formatDate } from '#lib/shared/format/values.ts';
+  import AvatarPreview from '#lib/features/authentication/AvatarPreview.svelte';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
+  import Icon from '#lib/shared/ui/Icon.svelte';
 
   let { value, previewKey, activeKey = $bindable(null), cache, onViewDetails, disabled = false }: {
     value: string | null | undefined;
@@ -87,10 +88,6 @@
     clearTimeout(closeTimer);
     clearTimeout(openTimer);
     if (!open) openTimer = setTimeout(show, 300);
-  }
-
-  function date(value: number | null | undefined) {
-    return value && value > 0 ? new Date(value * 1000).toLocaleString() : '-';
   }
 
   async function copy() {
@@ -309,8 +306,8 @@
       {#if info}
         <dl>
           <div><dt>{$t('manage.accountStatus')}</dt><dd>{info.status === 'active' ? $t('manage.statusActive') : $t('manage.statusDisabled')}</dd></div>
-          <div><dt>{$t('manage.lastLogin')}</dt><dd>{date(info.last_login)}</dd></div>
-          <div><dt>{$t('manage.registered')}</dt><dd>{date(info.created_time)}</dd></div>
+          <div><dt>{$t('manage.lastLogin')}</dt><dd>{formatDate(info.last_login, '-')}</dd></div>
+          <div><dt>{$t('manage.registered')}</dt><dd>{formatDate(info.created_time, '-')}</dd></div>
         </dl>
       {:else if errorKey}
         <p class="user-preview__error" role="status"><span class="cfms-icon-text__icon"><Icon name="info" size="18px" /></span><span>{$t(errorKey)}</span></p>

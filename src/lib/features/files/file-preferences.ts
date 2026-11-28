@@ -6,8 +6,8 @@ import {
   type ServerDocumentEntry,
   type ServerObjectType,
   type UserPreference,
-} from '$lib/api';
-import { normalizeDirectoryId } from '$lib/features/files/file-browser';
+} from '#lib/api.ts';
+import { normalizeDirectoryId } from '#lib/features/files/file-browser.ts';
 
 export type FileRecordType = ServerObjectType;
 
@@ -53,10 +53,6 @@ export function directoryToRecord(
     name: directory.name,
     parentId: normalizeDirectoryId(parentId),
   };
-}
-
-export function getRecentVisits(scope: FilePreferenceScope): RecentFileRecord[] {
-  return getLegacyRecentVisits(scope);
 }
 
 export async function loadRecentVisits(scope: FilePreferenceScope): Promise<RecentFileRecord[]> {
@@ -152,7 +148,7 @@ export function favoriteRecordsFromPreference(preferences: UserPreference): File
   ];
 }
 
-export function recentRecordsFromPreference(preferences: UserPreference): RecentFileRecord[] {
+function recentRecordsFromPreference(preferences: UserPreference): RecentFileRecord[] {
   return (preferences.recent_visits ?? [])
     .filter(isRecentFileRecord)
     .map((record) => ({
@@ -187,7 +183,7 @@ export function isFavoriteRecord(preferences: UserPreference | null, record: Fil
     : Object.hasOwn(favourites.files, record.id);
 }
 
-export function hasFilePreferenceScope(
+function hasFilePreferenceScope(
   scope: FilePreferenceScope | null | undefined,
 ): scope is { serverAddress: string; userId: string } {
   return Boolean(scopeParts(scope));

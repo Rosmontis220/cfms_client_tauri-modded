@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isCustomFeatureEnabled } from '$lib/injection/registry';
-import { getVisibleSettingsEntries, getVisibleSettingsGroups } from '$lib/features/settings/settings-entries';
+import { isCustomFeatureEnabled } from '#lib/injection/registry.ts';
+import { getVisibleSettingsEntries, getVisibleSettingsGroups } from '#lib/features/settings/settings-entries.ts';
 
 describe('settings entry visibility', () => {
   it('shows one unified account entry to signed-in users', () => {

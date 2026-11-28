@@ -74,7 +74,7 @@ pub async fn send_raw_request(
 
         let random_bytes: [u8; 16] = rand::rng().random();
         let nonce = hex::encode(random_bytes);
-        let timestamp = unix_now() as u64;
+        let timestamp = cfms_core::time::unix_now_secs() as u64;
 
         if let serde_json::Value::Object(ref mut map) = value {
             map.insert("username".into(), serde_json::Value::String(username));

@@ -1,4 +1,4 @@
-import type { ServerDirectoryEntry, ServerDocumentEntry } from '$lib/api';
+import type { ServerDirectoryEntry, ServerDocumentEntry } from '#lib/api.ts';
 
 export type UploadCandidateKind = 'file' | 'directory';
 
@@ -56,26 +56,6 @@ export function partitionUploadConflicts(
   }
 
   return { available, conflicting };
-}
-
-/**
- * Resolves conflicts in Windows-style order: prompt for one item at a time,
- * unless the user explicitly applies the current choice to all remaining items.
- */
-export async function resolveUploadConflicts<T extends UploadCandidate>(
-  candidates: T[],
-  prompt: UploadConflictPrompt<T>,
-): Promise<UploadConflictDecision<T>[] | null> {
-  const decisions: UploadConflictDecision<T>[] = [];
-  const resolver = createUploadConflictResolver(prompt);
-
-  for (const candidate of candidates) {
-    const decision = await resolver.resolve(candidate);
-    if (!decision) return null;
-    decisions.push(decision);
-  }
-
-  return decisions;
 }
 
 /**

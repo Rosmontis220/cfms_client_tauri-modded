@@ -6,12 +6,12 @@
     getCloseButtonBehavior,
     setCloseButtonBehavior,
     type CloseButtonBehavior,
-  } from '$lib/api';
-  import { createAutoSave } from '$lib/features/settings/settings-autosave.svelte';
-  import { notificationStore } from '$lib/stores.svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import SettingsPageHeader from '$lib/shared/ui/SettingsPageHeader.svelte';
-  import { focusRovingItem } from '$lib/shared/ui/keyboard';
+  } from '#lib/api.ts';
+  import { createAutoSave } from '#lib/features/settings/settings-autosave.svelte.ts';
+  import { notificationStore } from '#lib/stores.svelte.ts';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import SettingsPageHeader from '#lib/shared/ui/SettingsPageHeader.svelte';
+  import { focusRovingItem } from '#lib/shared/ui/keyboard.ts';
 
   const behaviorOptions: Array<{
     value: CloseButtonBehavior;

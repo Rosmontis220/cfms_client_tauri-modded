@@ -1,15 +1,16 @@
 <script lang="ts">
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
   import { tick } from 'svelte';
   import { _ as t } from 'svelte-i18n';
-  import type { PermissionEntry } from '$lib/api';
+  import type { PermissionEntry } from '#lib/api.ts';
   import {
     permissionEntryMatchesFilter,
     type PermissionEntryChangeKind,
     type PermissionEntryFilter,
     type PermissionEntryState,
-  } from '$lib/features/access/permission-entries';
-  import Icon from '$lib/shared/ui/Icon.svelte';
+  } from '#lib/features/access/permission-entries.ts';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import { formatUnixTimestamp } from '#lib/shared/format/date-time.ts';
 
   interface EntryListRow {
     key: string;
@@ -83,10 +84,7 @@
 
   function formatTimestamp(timestamp: number): string {
     if (!Number.isFinite(timestamp)) return $t('manage.permissionInvalidTimeShort');
-    return new Intl.DateTimeFormat(undefined, {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    }).format(new Date(timestamp * 1000));
+    return formatUnixTimestamp(timestamp);
   }
 
   function timeSummary(entry: PermissionEntry): string {
@@ -200,7 +198,8 @@
             onclick={onAdd}
             appearance="subtle"
           >
-            {$t('manage.addPermissionEntry')}
+            <Icon name="add" size="17px" />
+            <span>{$t('manage.addPermissionEntry')}</span>
           </FluentButton>
         {/if}
       </div>

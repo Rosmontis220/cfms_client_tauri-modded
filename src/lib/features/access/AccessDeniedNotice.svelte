@@ -1,8 +1,8 @@
 <script lang="ts">
   import { _ as t } from 'svelte-i18n';
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import type { Capability, PermissionExplanation } from '$lib/permission-explainer';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import type { Capability, PermissionExplanation } from '#lib/permission-explainer.ts';
 
   /**
    * Literal keys, so the unused-message checker keeps seeing them.

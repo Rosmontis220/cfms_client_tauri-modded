@@ -1,4 +1,4 @@
-use super::browsing::fetch_all_cursor_items;
+use super::browsing::collect_cursor_pages;
 use super::browsing::fetch_all_listing_pages;
 use super::mobile_types::AndroidSelectedUploadDirectory;
 use super::server_actions::server_action_bool;
@@ -9,7 +9,6 @@ use super::shared_helpers::send_action_request;
 use super::transfer_helpers::UploadTransferSession;
 use super::transfer_helpers::clean_optional_upload_name;
 use super::transfer_helpers::create_server_directory;
-use super::transfer_helpers::create_transfer_connection;
 use super::transfer_helpers::non_empty_optional;
 use super::transfer_helpers::prepare_upload_directory_source;
 use super::transfer_helpers::prepare_upload_source;
@@ -21,7 +20,6 @@ use super::transfer_types::DirectoryUploadConflict;
 use super::transfer_types::DirectoryUploadConflictEvent;
 use super::transfer_types::TransferControlAction;
 use super::transfer_types::UploadConflictStrategy;
-use super::transfer_types::UploadProgressEvent;
 use super::transfer_types::UploadRevisionProgressEvent;
 use super::upload_tasks::control_upload_task;
 use super::upload_tasks::emit_upload_snapshot;
@@ -29,10 +27,9 @@ use super::upload_tasks::emit_upload_snapshot;
 use crate::AndroidUploadFileImporter;
 use crate::AppHandleState;
 use crate::commands::resolve_download_root;
-use cfms_core::CursorPage;
-use cfms_core::ServiceEvent;
 use cfms_service::files::SERVER_CURSOR_PAGE_SIZE;
-use cfms_service::files::split_search_page;
+use cfms_service::files::SearchCursorPage;
+use cfms_service::files::normalize_search_page;
 use cfms_service::transfers::collect_directory_entries;
 use cfms_service::transfers::relative_upload_path;
 use cfms_service::transfers::upload_retry_delay;
@@ -160,7 +157,7 @@ pub async fn rename_document(
     .await
 }
 
-/// Move a directory into another directory, or root when target is `None`.
+/// Reparent a directory into another directory, or root when target is `None`.
 #[tauri::command]
 pub async fn move_directory(
     state: tauri::State<'_, AppHandleState>,
@@ -169,7 +166,7 @@ pub async fn move_directory(
 ) -> Result<bool, String> {
     server_action_bool(
         &state,
-        "core.directory.move",
+        "core.directory.reparent",
         serde_json::json!({
             "folder_id": folder_id,
             "target_folder_id": non_empty_optional(target_folder_id),
@@ -178,7 +175,7 @@ pub async fn move_directory(
     .await
 }
 
-/// Move a document into another directory, or root when target is `None`.
+/// Reparent a document into another directory, or root when target is `None`.
 #[tauri::command]
 pub async fn move_document(
     state: tauri::State<'_, AppHandleState>,
@@ -187,7 +184,7 @@ pub async fn move_document(
 ) -> Result<bool, String> {
     server_action_bool(
         &state,
-        "core.document.move",
+        "core.document.reparent",
         serde_json::json!({
             "document_id": document_id,
             "target_folder_id": non_empty_optional(target_folder_id),
@@ -239,133 +236,92 @@ pub async fn get_directory_info(
     .await
 }
 
-/// View temporary access entries for a document or directory.
+/// Fetch document or directory CACL DACL policy.
 #[tauri::command]
-pub async fn view_access_entries(
-    state: tauri::State<'_, AppHandleState>,
-    object_type: String,
-    object_identifier: String,
-) -> Result<serde_json::Value, String> {
-    let items = fetch_all_cursor_items(
-        &state,
-        "core.access.entry.list",
-        serde_json::json!({
-            "object_type": object_type,
-            "object_identifier": object_identifier,
-        }),
-    )
-    .await?;
-
-    Ok(serde_json::json!({ "result": items }))
-}
-
-/// Revoke a temporary access entry.
-#[tauri::command]
-pub async fn revoke_access(
-    state: tauri::State<'_, AppHandleState>,
-    entry_id: i64,
-) -> Result<bool, String> {
-    server_action_bool(
-        &state,
-        "core.access.entry.revoke",
-        serde_json::json!({ "entry_id": entry_id }),
-    )
-    .await
-}
-
-/// Grant temporary access to a document or directory.
-#[tauri::command]
-pub async fn grant_access(
-    state: tauri::State<'_, AppHandleState>,
-    entity_identifier: String,
-    entity_type: String,
-    target_type: String,
-    target_identifier: String,
-    access_types: Vec<String>,
-    start_time: f64,
-    end_time: f64,
-) -> Result<bool, String> {
-    server_action_bool(
-        &state,
-        "core.access.entry.grant",
-        serde_json::json!({
-            "entity_identifier": entity_identifier,
-            "entity_type": entity_type,
-            "target_type": target_type,
-            "target_identifier": target_identifier,
-            "access_types": access_types,
-            "start_time": start_time,
-            "end_time": end_time,
-        }),
-    )
-    .await
-}
-
-/// Fetch document or directory access rules.
-#[tauri::command]
-pub async fn get_access_rules(
+pub async fn get_node_dacl(
     state: tauri::State<'_, AppHandleState>,
     object_type: String,
     object_id: String,
+    annotate_users: Option<bool>,
 ) -> Result<serde_json::Value, String> {
+    let annotate = annotate_users.unwrap_or(false);
     match object_type.as_str() {
         "document" => {
             server_action_json(
                 &state,
-                "core.document.access_rule.get",
-                serde_json::json!({ "document_id": object_id }),
-            )
-            .await
-        }
-        "directory" => {
-            server_action_json(
-                &state,
-                "core.directory.access_rule.get",
-                serde_json::json!({ "directory_id": object_id }),
-            )
-            .await
-        }
-        other => Err(format!("Invalid object type: {other}")),
-    }
-}
-
-/// Set document or directory access rules.
-#[tauri::command]
-pub async fn set_access_rules(
-    state: tauri::State<'_, AppHandleState>,
-    object_type: String,
-    object_id: String,
-    access_rules: serde_json::Value,
-    inherit_parent: bool,
-) -> Result<bool, String> {
-    cfms_service::files::access_batches::validate_rules(&access_rules)?;
-    match object_type.as_str() {
-        "document" => {
-            server_action_bool(
-                &state,
-                "core.document.access_rule.set",
+                "core.document.dacl.get",
                 serde_json::json!({
                     "document_id": object_id,
-                    "access_rules": access_rules,
-                    "inherit_parent": inherit_parent,
+                    "annotate_users": annotate,
                 }),
             )
             .await
         }
         "directory" => {
-            server_action_bool(
+            server_action_json(
                 &state,
-                "core.directory.access_rule.set",
+                "core.directory.dacl.get",
                 serde_json::json!({
                     "directory_id": object_id,
-                    "access_rules": access_rules,
-                    "inherit_parent": inherit_parent,
+                    "annotate_users": annotate,
                 }),
             )
             .await
         }
         other => Err(format!("Invalid object type: {other}")),
     }
+}
+
+/// Set document or directory CACL DACL policy.
+#[tauri::command]
+pub async fn set_node_dacl(
+    state: tauri::State<'_, AppHandleState>,
+    object_type: String,
+    object_id: String,
+    dacl: String,
+    allow_self_lockout: Option<bool>,
+) -> Result<serde_json::Value, String> {
+    cfms_service::files::access_batches::validate_dacl_source(&dacl)?;
+    let allow_lockout = allow_self_lockout.unwrap_or(false);
+    match object_type.as_str() {
+        "document" => {
+            server_action_json(
+                &state,
+                "core.document.dacl.set",
+                serde_json::json!({
+                    "document_id": object_id,
+                    "dacl": dacl,
+                    "allow_self_lockout": allow_lockout,
+                }),
+            )
+            .await
+        }
+        "directory" => {
+            server_action_json(
+                &state,
+                "core.directory.dacl.set",
+                serde_json::json!({
+                    "directory_id": object_id,
+                    "dacl": dacl,
+                    "allow_self_lockout": allow_lockout,
+                }),
+            )
+            .await
+        }
+        other => Err(format!("Invalid object type: {other}")),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct RevisionListPage {
+    #[serde(default)]
+    items: Vec<serde_json::Value>,
+    #[serde(default)]
+    next_cursor: Option<String>,
+    #[serde(default)]
+    has_more: bool,
+    #[serde(default)]
+    effective_mask: Option<u32>,
 }
 
 /// List all revisions for a document.
@@ -374,14 +330,26 @@ pub async fn list_revisions(
     state: tauri::State<'_, AppHandleState>,
     document_id: String,
 ) -> Result<serde_json::Value, String> {
-    let items = fetch_all_cursor_items(
+    let mut items = Vec::new();
+    let mut effective_mask = None;
+    collect_cursor_pages::<RevisionListPage, _>(
         &state,
         "core.document.revision.list",
         serde_json::json!({ "document_id": document_id }),
+        |page| {
+            let has_more = page.has_more;
+            let next_cursor = page.next_cursor;
+            effective_mask = page.effective_mask.or(effective_mask);
+            items.extend(page.items);
+            (has_more, next_cursor)
+        },
     )
     .await?;
 
-    Ok(serde_json::json!({ "revisions": items }))
+    Ok(serde_json::json!({
+        "revisions": items,
+        "effective_mask": effective_mask,
+    }))
 }
 
 /// Delete a non-current document revision.
@@ -440,20 +408,7 @@ pub async fn get_revision(
         file_path,
     )?;
     let task_id = task.task_id.clone();
-    let guard = state.inner.auth_update.lock().await;
-    identity.ensure_current_locked(&state.inner, &guard).await?;
-
-    state
-        .tasks
-        .insert(&task)
-        .map_err(|e| format!("Failed to add download: {e}"))?;
-    let _ = state
-        .inner
-        .event_tx
-        .send(ServiceEvent::DownloadTaskUpdated { task: task.clone() });
-    let _ = state.inner.event_tx.send(ServiceEvent::ActiveCountChanged {
-        count: state.tasks.active_count(),
-    });
+    super::downloads::enqueue_download_task(&state, &identity, &task).await?;
 
     Ok(serde_json::json!({
         "task_id": task_id,
@@ -514,7 +469,7 @@ pub async fn upload_new_revision<R: Runtime>(
         .ok_or_else(|| "Server response missing task_id".to_string())?
         .to_string();
 
-    let mut transfer_conn = create_transfer_connection(&state.inner)
+    let mut transfer_conn = cfms_service::connection::open_connection(&state.inner)
         .await
         .map_err(|error| format_transport_error(&error))?;
     let emit_handle = app_handle.clone();
@@ -553,7 +508,7 @@ pub async fn upload_new_revision<R: Runtime>(
                 attempt += 1;
                 transfer_conn.close().await;
                 tokio::time::sleep(delay).await;
-                transfer_conn = create_transfer_connection(&state.inner)
+                transfer_conn = cfms_service::connection::open_connection(&state.inner)
                     .await
                     .map_err(|error| format_transport_error(&error))?;
                 // Keep the same server task ID: protocol 20 returns its
@@ -581,23 +536,22 @@ pub async fn upload_new_revision<R: Runtime>(
 }
 
 /// Upload a local file as a new document in a server-side directory.
-#[tauri::command]
-pub async fn upload_document_file<R: Runtime>(
-    app_handle: tauri::AppHandle<R>,
-    state: tauri::State<'_, AppHandleState>,
+pub(super) async fn upload_document_file<R: Runtime>(
+    app_handle: &tauri::AppHandle<R>,
+    state: &AppHandleState,
     parent_id: Option<String>,
     file_path: String,
     upload_id: String,
     conflict_strategy: Option<UploadConflictStrategy>,
     upload_name: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    let source = prepare_upload_source(&app_handle, file_path)?;
+    let source = prepare_upload_source(app_handle, file_path)?;
     let upload_name =
         clean_optional_upload_name(upload_name).or_else(|| source.display_name.clone());
     let mut transfer_session = UploadTransferSession::new();
     let result = upload_local_file(
-        &app_handle,
-        &state,
+        app_handle,
+        state,
         parent_id,
         source.path.clone(),
         upload_name,
@@ -606,7 +560,7 @@ pub async fn upload_document_file<R: Runtime>(
         &mut transfer_session,
     )
     .await;
-    transfer_session.close().await;
+    transfer_session.close();
     let result = result?;
 
     Ok(serde_json::json!({
@@ -667,7 +621,7 @@ pub async fn upload_chat_record<R: Runtime>(
         &mut transfer_session,
     )
     .await;
-    transfer_session.close().await;
+    transfer_session.close();
     let result = result?;
 
     Ok(serde_json::json!({
@@ -801,10 +755,9 @@ pub async fn inspect_upload_directory_conflicts<R: Runtime>(
 }
 
 /// Upload a local directory recursively, preserving its directory structure.
-#[tauri::command]
-pub async fn upload_directory<R: Runtime>(
-    app_handle: tauri::AppHandle<R>,
-    state: tauri::State<'_, AppHandleState>,
+pub(super) async fn upload_directory<R: Runtime>(
+    app_handle: &tauri::AppHandle<R>,
+    state: &AppHandleState,
     parent_id: Option<String>,
     directory_path: String,
     upload_id: String,
@@ -812,7 +765,7 @@ pub async fn upload_directory<R: Runtime>(
     conflict_resolutions: Option<Vec<DirectoryFileConflictResolution>>,
     upload_name: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    let source = prepare_upload_directory_source(&app_handle, directory_path)?;
+    let source = prepare_upload_directory_source(app_handle, directory_path)?;
     let root = source.path.clone();
     if !root.is_dir() {
         return Err("Selected path is not a directory".to_string());
@@ -837,10 +790,10 @@ pub async fn upload_directory<R: Runtime>(
         .active_uploads
         .subscribe(&upload_id)
         .ok_or_else(|| "Upload must be submitted through the queue".to_string())?;
-    wait_for_upload_resume(&app_handle, &upload_id, &mut directory_control)
+    wait_for_upload_resume(app_handle, &upload_id, &mut directory_control)
         .await
         .map_err(|r| upload_interruption_message(r).to_string())?;
-    let root_result = create_server_directory(&state, parent_id, root_name.clone(), true).await?;
+    let root_result = create_server_directory(state, parent_id, root_name.clone(), true).await?;
     let root_id = root_result.id;
     let entries = collect_directory_entries(&root)?;
     let total_files = entries.iter().filter(|entry| entry.is_file()).count();
@@ -864,16 +817,16 @@ pub async fn upload_directory<R: Runtime>(
         cfms_core::UploadTaskStatus::Uploading,
         None,
     );
-    emit_upload_snapshot(&app_handle, &upload_id);
+    emit_upload_snapshot(app_handle, &upload_id);
 
     for entry in entries {
-        wait_for_upload_resume(&app_handle, &upload_id, &mut directory_control)
+        wait_for_upload_resume(app_handle, &upload_id, &mut directory_control)
             .await
             .map_err(|r| upload_interruption_message(r).to_string())?;
         let relative = match entry.strip_prefix(&root) {
             Ok(path) => path.to_path_buf(),
             Err(e) => {
-                transfer_session.close().await;
+                transfer_session.close();
                 return Err(format!("Failed to resolve upload path: {e}"));
             }
         };
@@ -885,7 +838,7 @@ pub async fn upload_directory<R: Runtime>(
             let parent_server_id = match dir_ids.get(parent_rel).cloned() {
                 Some(id) => id,
                 None => {
-                    transfer_session.close().await;
+                    transfer_session.close();
                     return Err("Missing parent directory while uploading".to_string());
                 }
             };
@@ -894,14 +847,14 @@ pub async fn upload_directory<R: Runtime>(
                 .and_then(|name| name.to_str())
                 .map(ToOwned::to_owned);
             let Some(name) = name else {
-                transfer_session.close().await;
+                transfer_session.close();
                 return Err("Directory has no valid name".to_string());
             };
-            let id = match create_server_directory(&state, Some(parent_server_id), name, true).await
+            let id = match create_server_directory(state, Some(parent_server_id), name, true).await
             {
                 Ok(result) => result.id,
                 Err(err) => {
-                    transfer_session.close().await;
+                    transfer_session.close();
                     return Err(err);
                 }
             };
@@ -916,7 +869,7 @@ pub async fn upload_directory<R: Runtime>(
             let parent_server_id = match dir_ids.get(parent_rel).cloned() {
                 Some(id) => id,
                 None => {
-                    transfer_session.close().await;
+                    transfer_session.close();
                     return Err("Missing parent directory while uploading".to_string());
                 }
             };
@@ -926,8 +879,8 @@ pub async fn upload_directory<R: Runtime>(
                 .unwrap_or(conflict_strategy);
             let entry_bytes = std::fs::metadata(&entry).map(|m| m.len()).unwrap_or(0);
             if let Err(err) = upload_local_file(
-                &app_handle,
-                &state,
+                app_handle,
+                state,
                 Some(parent_server_id),
                 entry,
                 None,
@@ -937,7 +890,7 @@ pub async fn upload_directory<R: Runtime>(
             )
             .await
             {
-                transfer_session.close().await;
+                transfer_session.close();
                 return Err(err);
             }
             uploaded_files += 1;
@@ -947,27 +900,14 @@ pub async fn upload_directory<R: Runtime>(
         }
     }
 
-    transfer_session.close().await;
+    transfer_session.close();
 
     let directory_completed = state
         .upload_tasks
         .finish_directory(&upload_id, "Upload completed")
         .map_err(|error| format!("Failed to finish directory upload task: {error}"))?;
     if directory_completed {
-        emit_upload_snapshot(&app_handle, &upload_id);
-        let _ = app_handle.emit(
-            "cfms:upload-progress",
-            UploadProgressEvent {
-                upload_id: upload_id.clone(),
-                task_id: None,
-                file_name: root_name,
-                current_bytes: 0,
-                total_bytes: 0,
-                progress: 1.0,
-                status: "completed".to_string(),
-                message: Some("Upload completed".to_string()),
-            },
-        );
+        emit_upload_snapshot(app_handle, &upload_id);
     }
 
     Ok(serde_json::json!({
@@ -1084,10 +1024,10 @@ pub async fn search_files(
         }),
     )
     .await?;
-    let page: CursorPage<serde_json::Value> =
+    let page: SearchCursorPage =
         serde_json::from_value(raw).map_err(|e| format!("Invalid search response: {e}"))?;
 
-    Ok(split_search_page(page))
+    Ok(normalize_search_page(page))
 }
 
 // ---------------------------------------------------------------------------
@@ -1114,6 +1054,7 @@ pub async fn list_deleted_items(
         "folders": listing.folders,
         "documents": listing.documents,
         "parent_id": listing.parent_id,
+        "effective_mask": listing.effective_mask,
     }))
 }
 

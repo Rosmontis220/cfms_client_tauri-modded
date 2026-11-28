@@ -3,11 +3,11 @@ import { stubInstantAnimations } from '../../../test/dom-fixtures';
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-import DialogHost from '$lib/shared/ui/DialogHost.svelte';
-import { dialogStore } from '$lib/shared/ui/dialogs.svelte.ts';
-import '$lib/shared/i18n';
+import DialogHost from '#lib/shared/ui/DialogHost.svelte';
+import { dialogStore } from '#lib/shared/ui/dialogs.svelte.ts';
+import '#lib/shared/i18n.ts';
 
-vi.mock('$lib/shared/motion/transitions', () => ({
+vi.mock('#lib/shared/motion/transitions.ts', () => ({
   flyScale: () => ({ duration: 0 }),
 }));
 
@@ -135,5 +135,36 @@ describe('DialogHost choice dialog', () => {
 
     await expect(resolution).resolves.toBeNull();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('uses compact choice styling only when a choice has no description', () => {
+    void dialogStore.choose({
+      title: 'Action choice',
+      message: 'Choose an action.',
+      choices: [
+        { value: 'described', label: 'Described action', description: 'Explains the outcome.' },
+        { value: 'plain', label: 'Plain action' },
+      ],
+      cancelLabel: 'Cancel',
+    });
+
+    render(DialogHost);
+
+    expect(screen.getByRole('button', { name: /Described action/ }).classList.contains('choice-action--compact')).toBe(false);
+    expect(screen.getByRole('button', { name: 'Plain action' }).classList.contains('choice-action--compact')).toBe(true);
+  });
+
+  it('renders an optional cancelIcon inside the cancel button', () => {
+    void dialogStore.choose({
+      title: 'Action choice',
+      message: 'Choose an action.',
+      choices: [{ value: 'skip', label: 'Skip' }],
+      cancelLabel: 'Stop processing',
+      cancelIcon: 'stop',
+    });
+
+    render(DialogHost);
+    const cancelBtn = screen.getByRole('button', { name: 'Stop processing' });
+    expect(cancelBtn.querySelector('[data-icon="stop"]')).toBeTruthy();
   });
 });

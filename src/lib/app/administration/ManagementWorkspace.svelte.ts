@@ -1,9 +1,9 @@
-import { canAccessAdministration } from '$lib/features/administration/permissions';
+import { defaultAuditFilters, normalizeAuditActions, normalizeAuditFilters, type AuditActionFilters } from '#lib/features/administration/audit-filters.ts';
+import { canAccessAdministration } from '#lib/features/administration/permissions.ts';
 import { _ as t } from 'svelte-i18n';
 import { onDestroy, onMount, tick, untrack } from 'svelte';
-import { ensureEscalation } from '$lib/features/authentication/escalation.svelte.ts';
+import { ensureEscalation } from '#lib/features/authentication/escalation.svelte.ts';
 import {
-  blockUser,
   changeGroupPermissions,
   changeUserGroups,
   changeUserPermissions,
@@ -16,14 +16,11 @@ import {
   getManagedTwoFactorStatus,
   getUserInfo,
   listGroups,
-  listUserBlocks,
   listUsers,
   manageUserStatus,
   renameGroup,
   setUserNickname,
   resetUserPassword,
-  unblockUser,
-  updateUserBlock,
   viewAuditLogs,
   type AuditLogEntry,
   type ManagedGroup,
@@ -32,22 +29,22 @@ import {
   type ManagedUserStatus,
   type PermissionEntry,
   type TwoFactorStatus,
-  type UserBlock,
-  type UserBlockTarget,
-} from '$lib/api';
-import { dialogStore } from '$lib/shared/ui/dialogs.svelte.ts';
-import { copyText } from '$lib/shared/platform/clipboard';
-import { canSetAccountName, canReadAuthentication, canConfigureAuthentication } from '$lib/features/authentication/auth-permissions';
-import { canSetOtherUserAvatar } from '$lib/features/authentication/avatar-permissions';
-import { authStore } from "$lib/features/authentication/auth-state.svelte.ts";
-import { notificationStore } from "$lib/shared/notifications/notifications.svelte.ts";
-import { serverStateStore } from "$lib/features/connection/connection-state.svelte.ts";
-import { createAuditUserPreviewCache } from '$lib/features/authentication/audit-user-preview';
-import { formatUserFacingError } from '$lib/shared/errors/user-facing-errors';
-import type { ContextMenuItem } from '$lib/shared/ui/context-menu';
-import type { IconName } from '$lib/shared/ui/icons';
-import type { PermissionEntriesEditorData } from '$lib/features/access/permission-entries';
-import { focusRovingItem, keyboardMenuAnchor, registerKeyboardCommands } from '$lib/shared/ui/keyboard';
+} from '#lib/api.ts';
+import { dialogStore } from '#lib/shared/ui/dialogs.svelte.ts';
+import type { ManageListEditorData } from '#lib/shared/ui/ManageListEditorDialog.svelte';
+import { copyText } from '#lib/shared/platform/clipboard.ts';
+import { canSetAccountName, canReadAuthentication, canConfigureAuthentication } from '#lib/features/authentication/auth-permissions.ts';
+import { canSetOtherUserAvatar } from '#lib/features/authentication/avatar-permissions.ts';
+import { authStore } from "#lib/features/authentication/auth-state.svelte.ts";
+import { notificationStore } from "#lib/shared/notifications/notifications.svelte.ts";
+import { serverStateStore } from "#lib/features/connection/connection-state.svelte.ts";
+import { createAuditUserPreviewCache } from '#lib/features/authentication/audit-user-preview.ts';
+import { formatUserFacingError } from '#lib/shared/errors/user-facing-errors.ts';
+import { formatDate as formatSharedDate } from '#lib/shared/format/values.ts';
+import type { ContextMenuItem } from '#lib/shared/ui/context-menu.ts';
+import type { IconName } from '#lib/shared/ui/icons.ts';
+import type { PermissionEntriesEditorData } from '#lib/features/access/permission-entries.ts';
+import { focusRovingItem, keyboardMenuAnchor, registerKeyboardCommands } from '#lib/shared/ui/keyboard.ts';
 import { fromStore } from 'svelte/store';
 
 export type ManageTabKey = 'accounts' | 'groups' | 'security' | 'logs' | 'settings';
@@ -77,20 +74,8 @@ export type ManageDialogState =
     info: ManagedUserInfo | null;
     twoFactor: TwoFactorStatus | null;
   }
-  | { kind: 'block-user'; user: ManagedUser }
   | { kind: 'group-permissions'; group: ManagedGroup }
   | null;
-
-export interface ListEditorItem {
-  id: string;
-  label?: string;
-  meta?: string;
-}
-
-export interface ListEditorData {
-  items: ListEditorItem[];
-  selected: string[];
-}
 
 /** Per-view workflow; reusable business rules live in features. */
 export function createManagementWorkspace() {
@@ -124,7 +109,9 @@ export function createManagementWorkspace() {
 
   let auditPageIndex = $state(0);
 
-  let auditFilters = $state<string[]>([]);
+  let auditFilters = $state<AuditActionFilters>(defaultAuditFilters());
+
+  let auditLoadFailed = $state(false);
 
   let auditKnownActions = $state<string[]>([]);
 
@@ -172,8 +159,6 @@ export function createManagementWorkspace() {
 
   let detailRows = $state<Array<{ label: string; value: string }>>([]);
 
-  let blocksDialog = $state<{ userId: string; username: string; blocks: UserBlock[] } | null>(null);
-
   let activeDialog = $state<ManageDialogState>(null);
 
   let serverSettings = $state<{
@@ -217,10 +202,6 @@ export function createManagementWorkspace() {
   const canListGroups = $derived(hasAnyPermission('list_groups'));
 
   const canViewLogs = $derived(hasAnyPermission('view_audit_logs'));
-
-  const canBlock = $derived(hasAnyPermission('block'));
-
-  const canListBlocks = $derived(hasAnyPermission('list_user_blocks'));
 
   const canSetUserPermissions = $derived(hasAnyPermission('set_user_permissions'));
 
@@ -483,8 +464,8 @@ export function createManagementWorkspace() {
       { type: 'divider' },
       {
         id: 'set-username',
-        label: translator.current('protocol30.changeUsername'),
-        icon: 'edit',
+        label: translator.current('manage.changeUsername'),
+        icon: 'mention',
         onSelect: () => handleSetUsername(user),
         disabled: disabled || !canChangeUsername(user),
         requiresElevation: !elevated,
@@ -492,7 +473,7 @@ export function createManagementWorkspace() {
       {
         id: 'set-nickname',
         label: translator.current('manage.changeNickname'),
-        icon: 'edit',
+        icon: 'scanPerson',
         onSelect: () => handleRenameUser(user),
         disabled: disabled || !canChangeNickname(user),
       },
@@ -542,23 +523,6 @@ export function createManagementWorkspace() {
         onSelect: () => { activeDialog = { kind: 'user-authentication', user }; },
         disabled,
         hidden: !canReadUserAuthentication(user),
-      },
-      { type: 'divider', hidden: !canBlock && !canListBlocks },
-      {
-        id: 'block-user',
-        label: translator.current('manage.blockUser'),
-        icon: 'block',
-        onSelect: () => handleBlockUser(user),
-        disabled,
-        hidden: !canBlock,
-      },
-      {
-        id: 'view-user-blocks',
-        label: translator.current('manage.viewBlocks'),
-        icon: 'manageAccounts',
-        onSelect: () => handleListBlocks(user),
-        disabled,
-        hidden: !canListBlocks,
       },
       { type: 'divider' },
       {
@@ -617,7 +581,7 @@ export function createManagementWorkspace() {
     try {
       users = await listUsers();
     } catch (err) {
-      error = formatError(err);
+      error = formatUserFacingError(err);
       users = [];
     } finally {
       loadingUsers = false;
@@ -631,53 +595,53 @@ export function createManagementWorkspace() {
     try {
       groups = await listGroups();
     } catch (err) {
-      error = formatError(err);
+      error = formatUserFacingError(err);
       groups = [];
     } finally {
       loadingGroups = false;
     }
   }
 
-  function normalizeAuditActions(actions: readonly string[]) {
-    return [...new Set(actions.map((action) => action.trim()).filter(Boolean))]
-      .sort((left, right) => left.localeCompare(right));
-  }
-
-  async function applyAuditFilters(filters: string[]) {
-    const nextFilters = normalizeAuditActions(filters);
+  async function applyAuditFilters(filters: AuditActionFilters) {
+    const nextFilters = normalizeAuditFilters(filters);
     if (JSON.stringify(nextFilters) === JSON.stringify(auditFilters)) return;
-
     auditFilters = nextFilters;
-    auditKnownActions = normalizeAuditActions([...auditKnownActions, ...nextFilters]);
+    auditKnownActions = normalizeAuditActions([...auditKnownActions, ...nextFilters.include, ...nextFilters.exclude]);
     await loadAuditLogPage(null, 'reset', nextFilters);
   }
 
-  async function removeAuditFilter(action: string) {
-    await applyAuditFilters(auditFilters.filter((candidate) => candidate !== action));
+  async function removeAuditFilter(side: keyof AuditActionFilters, action: string) {
+    await applyAuditFilters({ ...auditFilters, [side]: auditFilters[side].filter((candidate) => candidate !== action) });
+  }
+
+  async function restoreAuditDefaults() {
+    await applyAuditFilters(defaultAuditFilters());
   }
 
   async function loadAuditLogPage(
     cursor: string | null,
     direction: 'reset' | 'next' | 'previous' = 'reset',
-    filters: readonly string[] = auditFilters,
+    filters: AuditActionFilters = auditFilters,
   ) {
     if (!canViewLogs) return;
     resetUserPreviews();
-    const requestFilters = normalizeAuditActions(filters);
+    const requestFilters = normalizeAuditFilters(filters);
     if (direction === 'reset') {
       auditCursorStack = [cursor];
       auditPageIndex = 0;
       auditNextCursor = null;
     }
     loadingLogs = true;
+    auditLoadFailed = false;
     error = null;
     try {
-      const data = await viewAuditLogs(cursor, auditPageSize, requestFilters);
+      const data = await viewAuditLogs(cursor, auditPageSize, requestFilters.include, requestFilters.exclude);
       auditEntries = data.entries;
       auditNextCursor = data.next_cursor;
       auditKnownActions = normalizeAuditActions([
         ...auditKnownActions,
-        ...requestFilters,
+        ...requestFilters.include,
+        ...requestFilters.exclude,
         ...data.entries.map((entry) => entry.action),
       ]);
       if (direction === 'next') {
@@ -687,7 +651,8 @@ export function createManagementWorkspace() {
         if (direction === 'previous') auditPageIndex = Math.max(0, auditPageIndex - 1);
       }
     } catch (err) {
-      error = formatError(err);
+      error = formatUserFacingError(err);
+      auditLoadFailed = true;
       auditEntries = [];
       auditNextCursor = null;
     } finally {
@@ -840,57 +805,6 @@ export function createManagementWorkspace() {
     });
   }
 
-  async function handleBlockUser(user: ManagedUser) {
-    activeDialog = { kind: 'block-user', user };
-  }
-
-  async function handleListBlocks(user: ManagedUser) {
-    await runBusy(`blocks-user:${user.user_id}`, async () => {
-      const blocks = await listUserBlocks(user.user_id);
-      blocksDialog = { userId: user.user_id, username: user.username, blocks };
-    });
-  }
-
-  async function handleUnblock(blockId: string) {
-    if (!blocksDialog) return;
-    await runBusy(`unblock:${blockId}`, async () => {
-      await unblockUser(blockId);
-      blocksDialog = {
-        userId: blocksDialog!.userId,
-        username: blocksDialog!.username,
-        blocks: await listUserBlocks(blocksDialog!.userId),
-      };
-      status = translator.current('manage.blockRevoked');
-    });
-  }
-
-  async function handleEditBlockReason(block: UserBlock) {
-    if (!blocksDialog) return;
-    const reasonValue = await dialogStore.prompt({
-      title: translator.current('manage.editBlockReasonTitle'),
-      message: translator.current('manage.editBlockReasonHelp'),
-      defaultValue: block.reason ?? '',
-      placeholder: translator.current('manage.blockReasonPlaceholder'),
-      confirmLabel: translator.current('common.save'),
-      cancelLabel: translator.current('common.cancel'),
-      multiline: true,
-      maxLength: 1024,
-    });
-    if (reasonValue === null) return;
-
-    await runBusy(`block-reason:${block.block_id}`, async () => {
-      const updated = await updateUserBlock(block.block_id, reasonValue || null);
-      blocksDialog = {
-        userId: blocksDialog!.userId,
-        username: blocksDialog!.username,
-        blocks: blocksDialog!.blocks.map((entry) =>
-          entry.block_id === block.block_id ? updated : entry,
-        ),
-      };
-      status = translator.current('manage.blockReasonUpdated');
-    });
-  }
-
   async function handleCreateGroup() {
     activeDialog = { kind: 'create-group' };
   }
@@ -919,7 +833,7 @@ export function createManagementWorkspace() {
     activeDialog = { kind: 'group-permissions', group };
   }
 
-  async function loadUserGroupEditorData(user: ManagedUser): Promise<ListEditorData> {
+  async function loadUserGroupEditorData(user: ManagedUser): Promise<ManageListEditorData> {
     const [allGroups, userInfo] = await Promise.all([
       listGroups(),
       getUserInfo({ userId: user.user_id }),
@@ -979,25 +893,13 @@ export function createManagementWorkspace() {
       } catch (err) {
         activeDialog = null;
         notificationStore.error(translator.current('manage.passwordChangedTwoFactorFailed', {
-          values: { username: user.username, error: formatError(err) },
+          values: { username: user.username, error: formatUserFacingError(err) },
         }));
         return;
       }
     }
 
     status = successMessage;
-    activeDialog = null;
-  }
-
-  async function saveBlockUser(
-    user: ManagedUser,
-    blockTypes: string[],
-    target: UserBlockTarget,
-    notAfter: number | null,
-    reason: string | null,
-  ) {
-    await blockUser(user.user_id, blockTypes, target, notAfter, reason);
-    status = translator.current('manage.userBlocked', { values: { username: user.username } });
     activeDialog = null;
   }
 
@@ -1084,16 +986,6 @@ export function createManagementWorkspace() {
     void saveActiveUserStatus(activeDialog.info.status === 'disabled' ? 'active' : 'disabled');
   }
 
-  async function saveActiveBlockUser(
-    blockTypes: string[],
-    target: UserBlockTarget,
-    notAfter: number | null,
-    reason: string | null,
-  ) {
-    if (activeDialog?.kind !== 'block-user') return;
-    await saveBlockUser(activeDialog.user, blockTypes, target, notAfter, reason);
-  }
-
   async function refreshActiveGroupPermissions() {
     if (activeDialog?.kind !== 'group-permissions') return { entries: [], effectivePermissions: [] };
     return loadGroupPermissionEditorData(activeDialog.group);
@@ -1125,7 +1017,7 @@ export function createManagementWorkspace() {
     try {
       await action();
     } catch (err) {
-      error = formatError(err);
+      error = formatUserFacingError(err);
     } finally {
       busyKey = null;
     }
@@ -1136,25 +1028,7 @@ export function createManagementWorkspace() {
   }
 
   function formatDate(ts: number | null | undefined) {
-    if (!ts || ts < 0) return '-';
-    return new Date(ts * 1000).toLocaleString();
-  }
-
-  function formatValue(value: unknown) {
-    if (value === null || value === undefined || value === '') return '-';
-    if (typeof value === 'string') return value;
-    return JSON.stringify(value);
-  }
-
-  function formatBlockTarget(block: UserBlock) {
-    const targetType = block.target_type ?? 'all';
-    if (targetType === 'all') return translator.current('tasks.all');
-    if (block.target_id) return `${targetType}: ${block.target_id}`;
-    return targetType;
-  }
-
-  function formatError(err: unknown) {
-    return formatUserFacingError(err);
+    return formatSharedDate(ts, '-');
   }
 
   return {
@@ -1184,6 +1058,9 @@ export function createManagementWorkspace() {
     get auditDisplayRange() { return auditDisplayRange; },
     get auditEntries() { return auditEntries; },
     set auditEntries(value) { auditEntries = value; },
+    get auditLoadFailed() { return auditLoadFailed; },
+    get hasAuditFilters() { return auditFilters.include.length + auditFilters.exclude.length > 0; },
+    get auditFiltersAreDefault() { return JSON.stringify(auditFilters) === JSON.stringify(defaultAuditFilters()); },
     get auditFilters() { return auditFilters; },
     set auditFilters(value) { auditFilters = value; },
     get auditKnownActions() { return auditKnownActions; },
@@ -1194,14 +1071,10 @@ export function createManagementWorkspace() {
     set auditPageIndex(value) { auditPageIndex = value; },
     get authenticationManagement() { return authenticationManagement; },
     set authenticationManagement(value) { authenticationManagement = value; },
-    get blocksDialog() { return blocksDialog; },
-    set blocksDialog(value) { blocksDialog = value; },
     get busyKey() { return busyKey; },
     set busyKey(value) { busyKey = value; },
-    get canBlock() { return canBlock; },
     get canListAuthLockouts() { return canListAuthLockouts; },
     get canListBannedSubnets() { return canListBannedSubnets; },
-    get canListBlocks() { return canListBlocks; },
     get canListGroups() { return canListGroups; },
     get canListUsers() { return canListUsers; },
     get canManage2fa() { return canManage2fa; },
@@ -1223,7 +1096,6 @@ export function createManagementWorkspace() {
     disableActiveUserTwoFactor,
     get expandedActionRow() { return expandedActionRow; },
     set expandedActionRow(value) { expandedActionRow = value; },
-    formatBlockTarget,
     formatDate,
     formatList,
     get groupIdentityColumnWidth() { return groupIdentityColumnWidth; },
@@ -1232,23 +1104,19 @@ export function createManagementWorkspace() {
     set groupListElement(value) { groupListElement = value; },
     get groups() { return groups; },
     set groups(value) { groups = value; },
-    handleBlockUser,
     handleChangeUserAvatar,
     handleCreateGroup,
     handleCreateUser,
     handleDeleteGroup,
     handleDeleteUser,
-    handleEditBlockReason,
     handleEditGroupPermissions,
     handleEditUserGroups,
     handleEditUserPermissions,
-    handleListBlocks,
     handleManageAccount,
     handleManageTabKeydown,
     handleRenameGroup,
     handleRenameUser,
     handleResetPassword,
-    handleUnblock,
     handleViewUser,
     get hideAccountMetadata() { return hideAccountMetadata; },
     set hideAccountMetadata(value) { hideAccountMetadata = value; },
@@ -1270,7 +1138,7 @@ export function createManagementWorkspace() {
     refreshActiveUserGroups,
     refreshActiveUserPermissions,
     removeAuditFilter,
-    saveActiveBlockUser,
+    restoreAuditDefaults,
     saveActiveGroupPermissions,
     saveActiveResetPassword,
     saveActiveUserGroups,
@@ -1295,5 +1163,3 @@ export function createManagementWorkspace() {
   };
 
 }
-
-export type ManagementWorkspaceController = ReturnType<typeof createManagementWorkspace>;

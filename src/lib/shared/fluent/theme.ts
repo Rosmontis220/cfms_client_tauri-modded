@@ -1,5 +1,5 @@
 import { createLightTheme, createDarkTheme, type Theme } from '@fluentui/tokens';
-import type { ResolvedColorScheme } from '$lib/shared/appearance';
+import type { ResolvedColorScheme } from '#lib/shared/appearance.ts';
 import { colorPalettes, DEFAULT_PALETTE_ID, type ColorPalette } from './palettes.ts';
 import type { SurfaceColors } from './surface-colors';
 
@@ -50,9 +50,6 @@ export function fluentTheme({ paletteId = DEFAULT_PALETTE_ID, mode, reduceMotion
   }
   return theme;
 }
-
-export const lightTheme = fluentTheme({ mode: 'light' });
-export const darkTheme = fluentTheme({ mode: 'dark' });
 
 /** The native window requires an opaque RGB canvas, matching the CSS fallback. */
 export function windowBackground(theme: AppTheme): [number, number, number] {

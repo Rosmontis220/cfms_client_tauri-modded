@@ -1,37 +1,56 @@
 <script lang="ts">
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
-  import { open } from '$lib/shared/platform/native-dialog';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
+  import { open } from '#lib/shared/platform/native-dialog.ts';
   import { _ as t } from 'svelte-i18n';
-  import FileAddressBar from '$lib/features/files/FileAddressBar.svelte';
-  import AccessDeniedDialog from '$lib/features/access/AccessDeniedDialog.svelte';
-  import AccessDeniedNotice from '$lib/features/access/AccessDeniedNotice.svelte';
-  import AuthorizeAccessDialog from '$lib/features/access/AuthorizeAccessDialog.svelte';
-  import AccessRulesManager from '$lib/features/access/AccessRulesManager.svelte';
-  import BatchAccessRulesDialog from '$lib/features/access/BatchAccessRulesDialog.svelte';
-  import ContextMenu from '$lib/shared/ui/ContextMenu.svelte';
-  import FileTable from '$lib/features/files/FileTable.svelte';
-  import ExplorerCommandBar from '$lib/features/files/ExplorerCommandBar.svelte';
-  import ExplorerNavigationBar from '$lib/features/files/ExplorerNavigationBar.svelte';
-  import ExplorerDetailsPane from '$lib/features/files/ExplorerDetailsPane.svelte';
-  import ExplorerStatusBar from '$lib/features/files/ExplorerStatusBar.svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import MdCheckbox from '$lib/shared/ui/MdCheckbox.svelte';
-  import ManageListEditorDialog from '$lib/shared/ui/ManageListEditorDialog.svelte';
-  import ModalFrame from '$lib/shared/ui/ModalFrame.svelte';
-  import MoveTargetDialog from '$lib/features/files/MoveTargetDialog.svelte';
-  import ProgressRing from '$lib/shared/ui/ProgressRing.svelte';
-  import VirtualList from '$lib/shared/ui/VirtualList.svelte';
-  import { accessEntrySubject } from '$lib/features/access/access-entries';
-  import { formatBytes, formatDate } from '$lib/shared/format/values';
-  import { laneX } from '$lib/features/files/revision-graph';
-  import type { SortField } from '$lib/features/files/sorting';
-  import { focusRovingItem } from '$lib/shared/ui/keyboard';
-  import { shortIdentifier } from '$lib/shared/format/identifiers';
-  import { authStore } from "$lib/features/authentication/auth-state.svelte.ts";
+  import FileAddressBar from '#lib/features/files/FileAddressBar.svelte';
+  import AccessDeniedDialog from '#lib/features/access/AccessDeniedDialog.svelte';
+  import AccessDeniedNotice from '#lib/features/access/AccessDeniedNotice.svelte';
+  import AccessRulesManager from '#lib/features/access/AccessRulesManager.svelte';
+  import BatchAccessRulesDialog from '#lib/features/access/BatchAccessRulesDialog.svelte';
+  import ContextMenu from '#lib/shared/ui/ContextMenu.svelte';
+  import FileTable from '#lib/features/files/FileTable.svelte';
+  import ExplorerCommandBar from '#lib/features/files/ExplorerCommandBar.svelte';
+  import ExplorerNavigationBar from '#lib/features/files/ExplorerNavigationBar.svelte';
+  import ExplorerDetailsPane from '#lib/features/files/ExplorerDetailsPane.svelte';
+  import ExplorerStatusBar from '#lib/features/files/ExplorerStatusBar.svelte';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import ManageListEditorDialog from '#lib/shared/ui/ManageListEditorDialog.svelte';
+  import ModalFrame from '#lib/shared/ui/ModalFrame.svelte';
+  import MoveTargetDialog from '#lib/features/files/MoveTargetDialog.svelte';
+  import SearchPreviewList from '#lib/features/files/SearchPreviewList.svelte';
+  import ServerSearchView from '#lib/features/files/ServerSearchView.svelte';
+  import { formatDate } from '#lib/shared/format/values.ts';
+  import { laneX } from '#lib/features/files/revision-graph.ts';
+  import type { SortField } from '#lib/features/files/sorting.ts';
+  import { focusRovingItem } from '#lib/shared/ui/keyboard.ts';
+  import { shortIdentifier } from '#lib/shared/format/identifiers.ts';
+  import { authStore } from "#lib/features/authentication/auth-state.svelte.ts";
   import { createFileWorkspace } from './FileWorkspace.svelte.ts';
   const workspace = createFileWorkspace();
 </script>
 
+{#if workspace.searchView.open}
+  <ServerSearchView
+    bind:query={workspace.searchView.query}
+    bind:inputElement={workspace.searchViewInput}
+    resultQuery={workspace.searchView.resultQuery}
+    filter={workspace.searchView.filter}
+    sortBy={workspace.searchView.sortBy}
+    sortOrder={workspace.searchView.sortOrder}
+    loading={workspace.searchView.loading}
+    results={workspace.searchView.results}
+    parentDirectoryResolutions={workspace.searchView.parentDirectoryResolutions}
+    onClose={() => workspace.closeSearchView(true)}
+    onSubmit={workspace.searchView.runSearch}
+    onFilterChange={workspace.searchView.setFilter}
+    onSelectSort={workspace.searchView.selectSort}
+    onSelectParentDirectory={workspace.navigateToSearchParentDirectory}
+    onSelectDirectory={workspace.navigateToSearchDirectory}
+    onSelectDocument={workspace.navigateToSearchDocument}
+    onObserveParentDirectory={workspace.searchView.observeParentDirectory}
+    onParentDirectoryRevealed={workspace.searchView.markParentDirectoryRevealed}
+  />
+{:else}
 <div
   class="files-page relative"
   role="region"
@@ -86,11 +105,16 @@
   {#snippet serverSearch()}
     <!-- Search -->
     {#if workspace.canUseServerSearch}
-      <div bind:this={workspace.searchPreviewRoot} class="files-search relative">
+      <div
+        bind:this={workspace.searchPreviewRoot}
+        class="files-search relative"
+        onfocusin={workspace.handleSearchBoxFocusIn}
+        onfocusout={workspace.handleSearchBoxFocusOut}
+      >
       <form
         class="files-search-field cfms-field-surface"
         data-search-box
-        onsubmit={(e) => { e.preventDefault(); workspace.openSearchDialog(true); }}
+        onsubmit={(e) => { e.preventDefault(); workspace.openSearchView(true); }}
       >
           <input
             type="text"
@@ -99,16 +123,15 @@
             placeholder={workspace.directorySearchPlaceholder}
             bind:value={workspace.searchQuery}
             bind:this={workspace.searchInput}
-            onfocus={workspace.openSearchPreview}
             oninput={workspace.handleSearchInput}
             onkeydown={workspace.handleSearchKeydown}
             role="combobox"
-            aria-expanded={workspace.searchPreview.open}
+            aria-expanded={workspace.searchPreviewOpen}
             aria-controls="files-search-preview-list"
             aria-label={workspace.directorySearchPlaceholder}
             aria-keyshortcuts="Control+F Meta+F"
             aria-autocomplete="list"
-            aria-activedescendant={workspace.searchPreview.open && workspace.searchPreviewActiveIndex >= 0
+            aria-activedescendant={workspace.searchPreviewOpen && workspace.searchPreviewActiveIndex >= 0
               ? `files-search-preview-option-${workspace.searchPreviewActiveIndex}`
               : undefined}
           />
@@ -141,153 +164,26 @@
         </FluentButton>
       </form>
 
-      {#if workspace.searchPreview.open}
+      {#if workspace.searchPreviewOpen}
         <div
           id="files-search-preview-panel"
           class="search-preview-panel cfms-acrylic-surface fixed z-40 overflow-hidden"
           style={workspace.searchPreviewPanelStyle}
         >
-          <div class="border-b border-md3-outline px-4 py-3">
-            <div class="search-preview-controls">
-              <label class="inline-flex items-center gap-1.5 text-sm text-md3-on-surface-variant">
-                <MdCheckbox
-                  bind:checked={workspace.searchPreview.searchDocuments}
-                  ariaLabel={$t('files.searchDocuments')}
-                  onChange={workspace.updateSearchPreviewOptions}
-                />
-                {$t('files.searchDocuments')}
-              </label>
-              <label class="inline-flex items-center gap-1.5 text-sm text-md3-on-surface-variant">
-                <MdCheckbox
-                  bind:checked={workspace.searchPreview.searchDirectories}
-                  ariaLabel={$t('files.searchDirectories')}
-                  onChange={workspace.updateSearchPreviewOptions}
-                />
-                {$t('files.searchDirectories')}
-              </label>
-
-              <div class="search-sort" role="toolbar" tabindex="-1" aria-label={$t('workspace.sort')} onkeydown={(event) => focusRovingItem(event, event.currentTarget as HTMLElement, { selector: '[data-search-sort]', orientation: 'horizontal' })}>
-                {#each ['name', 'size', 'modified'] as field}
-                  <button data-fluent-owner="routes-home-files-page"
-                    data-search-sort
-                    tabindex={workspace.searchPreview.sortBy === field ? 0 : -1}
-                    type="button"
-                    class="search-sort-option"
-                    aria-pressed={workspace.searchPreview.sortBy === field}
-                    onclick={() => workspace.setSearchPreviewSort(field as SortField)}
-                  >
-                    {workspace.searchSortLabel(field as SortField)}
-                  </button>
-                {/each}
-              </div>
-              <FluentButton data-fluent-owner="routes-home-files-page"
-                type="button"
-                title={workspace.searchPreview.sortOrder === 'asc' ? $t('files.ascending') : $t('files.descending')}
-                onclick={workspace.toggleSearchPreviewSortOrder}
-                appearance="outline"
-                class="search-preview-action"
-              >
-                <Icon name={workspace.searchPreview.sortOrder === 'asc' ? 'arrowUpward' : 'arrowDownward'} size="16px" />
-                {workspace.searchPreview.sortOrder === 'asc' ? $t('files.ascending') : $t('files.descending')}
-              </FluentButton>
-            </div>
-          </div>
-
-          <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-2 text-xs text-md3-on-surface-variant">
-            <span>{$t('files.searchPreviewResults')}</span>
-            {#if workspace.searchPreview.loading || workspace.searchPreview.loadingMore}
-              <span class="inline-flex items-center gap-2 normal-case">
-                <ProgressRing size={13} strokeWidth={2.5} label={$t('common.loadingEllipsis')} />
-                {$t('common.loadingEllipsis')}
-              </span>
-            {/if}
-          </div>
-
-          <div
+          <SearchPreviewList
             id="files-search-preview-list"
-            class="search-preview-list border-y border-md3-outline/60"
-            role="listbox"
-            aria-label={$t('files.searchPreviewResults')}
-          >
-            {#if workspace.searchPreview.error}
-              <p class="px-4 py-8 text-center text-sm text-md3-error">{workspace.searchPreview.error}</p>
-            {:else if !workspace.searchPreviewHasQuery}
-              <p class="px-4 py-8 text-center text-sm text-md3-on-surface-variant">{$t('files.searchPreviewEmpty')}</p>
-            {:else if workspace.searchPreview.results && workspace.searchPreviewRows.length === 0 && !workspace.searchPreview.loading}
-              <p class="px-4 py-8 text-center text-sm text-md3-on-surface-variant">
-                {$t('files.searchNoResults', { values: { query: workspace.searchPreview.query } })}
-              </p>
-            {:else if workspace.searchPreviewRows.length > 0}
-              <VirtualList
-                items={workspace.searchPreviewRows}
-                keyOf={(row) => row.kind === 'directory'
-                  ? `preview-directory:${row.directory.id}`
-                  : `preview-document:${row.document.id}`}
-                estimateSize={48}
-                overscan={8}
-                threshold={80}
-                resetKey={workspace.searchPreviewResetKey}
-                viewportClass="search-preview-virtual-viewport"
-                onScroll={workspace.handleSearchPreviewScroll}
-              >
-                {#snippet children(row, index)}
-                  <button data-fluent-owner="routes-home-files-page"
-                    id={`files-search-preview-option-${index}`}
-                    type="button"
-                    class="grid min-h-12 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-b border-md3-outline/45 px-4 py-2 text-left transition-colors hover:bg-md3-primary-container/15 {workspace.searchPreviewActiveIndex === index ? 'bg-md3-primary-container/15' : ''}"
-                    class:border-b-0={index === workspace.searchPreviewRows.length - 1}
-                    role="option"
-                    aria-selected={workspace.searchPreviewActiveIndex === index}
-                    tabindex="-1"
-                    onmouseenter={() => (workspace.searchPreviewActiveIndex = index)}
-                    onclick={() => row.kind === 'directory'
-                      ? workspace.navigateToSearchDirectory(row.directory)
-                      : workspace.navigateToSearchDocument(row.document)}
-                  >
-                    <span class={row.kind === 'directory' ? 'text-md3-primary-emphasis' : 'text-md3-on-surface-variant'}>
-                      <Icon name={row.kind === 'directory' ? 'folder' : 'filePresent'} size="20px" />
-                    </span>
-                    <span class="min-w-0">
-                      <span class="block truncate text-sm font-medium {row.kind === 'directory' ? 'text-md3-primary-emphasis' : 'text-md3-on-surface'}">
-                        {row.kind === 'directory' ? row.directory.name : (row.document.name ?? row.document.title)}
-                      </span>
-                      <span class="block truncate text-xs text-md3-on-surface-variant">
-                        {row.kind === 'directory' ? $t('files.searchDirectories') : formatBytes(row.document.size)}
-                      </span>
-                    </span>
-                    <span class="text-xs text-md3-on-surface-variant">{workspace.searchResultDate(row)}</span>
-                  </button>
-                {/snippet}
-              </VirtualList>
-            {:else if workspace.searchPreview.loading}
-              <div class="flex items-center justify-center gap-2 px-4 py-8 text-sm text-md3-on-surface-variant">
-                <ProgressRing size={18} strokeWidth={2.5} label={$t('common.loadingEllipsis')} />
-                {$t('common.loadingEllipsis')}
-              </div>
-            {/if}
-          </div>
-
-          <div class="search-preview-footer">
-            <FluentButton data-fluent-owner="routes-home-files-page"
-              type="button"
-              disabled={!workspace.searchPreviewCanSearch}
-              onclick={() => workspace.openSearchDialog(true)}
-              appearance="subtle"
-              class="search-preview-action"
-            >
-              {$t('files.advancedSearch')}
-            </FluentButton>
-            <FluentButton data-fluent-owner="routes-home-files-page"
-              type="button"
-              disabled={!workspace.searchPreviewCanSearch}
-              onclick={() => workspace.openSearchDialog(true)}
-              appearance="outline"
-              class="search-preview-action"
-            >
-              <Icon name="search" size="16px" />
-              {$t('files.allResults')}
-            </FluentButton>
-          </div>
+            optionIdPrefix="files-search-preview-option"
+            rows={workspace.searchPreviewRows}
+            query={workspace.searchPreview.query}
+            loading={workspace.searchPreview.loading}
+            loadingMore={workspace.searchPreview.loadingMore}
+            error={workspace.searchPreview.error}
+            activeIndex={workspace.searchPreviewActiveIndex}
+            maxHeight={workspace.searchPreviewListMaxHeight}
+            onSelectDirectory={workspace.navigateToSearchDirectory}
+            onSelectDocument={workspace.navigateToSearchDocument}
+            onScroll={workspace.handleSearchPreviewScroll}
+          />
         </div>
       {/if}
       </div>
@@ -366,7 +262,8 @@
       onBlankContextMenu={workspace.showCurrentDirectoryContextMenu}
       onFolderContextMenu={workspace.showFolderContextMenu}
       onDocumentContextMenu={workspace.showDocumentContextMenu}
-      canMoveItems={workspace.hasPermission('move')}
+      canMoveItems={true}
+      canDropItems={workspace.canDropItems}
       onDragSelection={workspace.handleDragSelection}
       onMoveItems={workspace.handleDropMove}
       emptyContent={workspace.directoryAccessDenied ? deniedDirectoryContent : undefined}
@@ -402,9 +299,11 @@
     secondary={workspace.statusBarSecondary}
     tone={workspace.directoryLoadPhase === 'partial-error' ? 'danger' : 'default'}
     actionLabel={workspace.directoryLoadPhase === 'partial-error' ? $t('workspace.retryLoading') : ''}
+    actionIcon={workspace.directoryLoadPhase === 'partial-error' ? 'refresh' : undefined}
     onAction={workspace.retryDirectoryLoad}
   />
 </div>
+{/if}
 
 <style>
   .files-page {
@@ -426,16 +325,16 @@
     align-items: center;
     gap: 2px;
     border: 1px solid var(--colorNeutralStroke1);
-    border-bottom-color: var(--colorNeutralStrokeAccessible);
     border-radius: var(--borderRadiusMedium);
     padding: 0;
     color: var(--colorNeutralForeground1);
     background: transparent;
+    transition: border-color var(--durationFaster) var(--curveEasyEase);
   }
   .files-search-field:hover { border-color: var(--colorNeutralStroke1Hover); }
   [data-search-box]:has([data-focus-ring="delegated"]:focus) {
     border-color: var(--colorStrokeFocus2);
-    box-shadow: inset 0 -1px var(--colorStrokeFocus2);
+    box-shadow: inset 0 0 0 1px var(--colorStrokeFocus2);
   }
   .files-search-input {
     width: 0;
@@ -542,121 +441,21 @@
     }
   }
 
-  :global(.server-search-list-viewport) {
-    min-height: 0;
-    flex: 1 1 auto;
-    max-height: calc(52vh - 2.25rem);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-
-  .server-search-form {
-    --files-field-height: 32px;
-    display: flex;
-    height: 100%;
-    min-height: 0;
-    flex-direction: column;
-    gap: 16px;
-    padding: 20px;
-    color: var(--colorNeutralForeground1);
-  }
-  .server-search-query {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 12px;
-    flex: none;
-  }
-  .server-search-controls {
-    display: flex;
-    flex: none;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 12px 16px;
-    color: var(--colorNeutralForeground2);
-    font: 400 14px/20px var(--fontFamilyBase);
-  }
-  :global(.server-search-action[data-fluent-owner="routes-home-files-page"]) { font-weight: 400; }
-  .server-search-results {
-    container-type: inline-size;
-    display: flex;
-    min-height: 0;
-    flex: 1 1 auto;
-    flex-direction: column;
-    overflow: hidden;
-    border: 1px solid var(--colorNeutralStroke2);
-    border-radius: var(--borderRadiusLarge);
-  }
-  .server-search-summary {
-    display: flex;
-    flex: none;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px 12px;
-    border-bottom: 1px solid var(--colorNeutralStroke2);
-    padding: 8px 12px;
-    color: var(--colorNeutralForeground2);
-    font: 400 12px/16px var(--fontFamilyBase);
-  }
-  .server-search-result {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
-    min-height: var(--search-row-height);
-    border: 0;
-    border-bottom: 1px solid var(--colorNeutralStroke2);
-    border-radius: 0;
-    padding: 8px 12px;
-    background: transparent;
-    color: var(--colorNeutralForeground1);
-    text-align: left;
-    font: 400 14px/20px var(--fontFamilyBase);
-    transition: background-color var(--durationFaster) var(--curveEasyEase);
-  }
-  .server-search-result:hover { background: var(--colorNeutralBackground1Hover); }
-  .server-search-result:active { background: var(--colorNeutralBackground1Pressed); }
-  .server-search-result:focus-visible { outline-offset: -2px; }
-  .server-search-result--last { border-bottom: 0; }
-  .server-search-result-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .server-search-result-detail { color: var(--colorNeutralForeground2); text-align: right; font: 400 12px/16px var(--fontFamilyBase); }
-
-  @container (max-width: 480px) {
-    .server-search-result { gap: 4px 12px; }
-    .server-search-result > :first-child { grid-row: span 2; }
-    .server-search-result-name { grid-column: 2 / -1; }
-    .server-search-result-detail { grid-column: 2 / -1; text-align: left; }
-  }
-
-  :global(.modal-positioner--sized .server-search-list-viewport),
-  :global(.modal-positioner--maximized .server-search-list-viewport) {
-    max-height: none;
-  }
-
-  :global(.search-preview-virtual-viewport) {
-    max-height: 360px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-
   .search-preview-panel {
     animation: search-preview-in 180ms var(--motion-easing-emphasized-decelerate) both;
   }
 
-  .search-preview-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-  .search-sort { display: flex; max-width: 100%; flex-wrap: wrap; gap: 2px; border: 1px solid var(--colorNeutralStroke1); border-radius: var(--borderRadiusMedium); padding: 2px; }
-  .search-sort-option { min-height: 32px; border-radius: var(--borderRadiusMedium); padding: 4px 12px; color: var(--colorNeutralForeground2); font: 400 14px/20px var(--fontFamilyBase); transition: background-color var(--durationFaster) var(--curveEasyEase); }
-  .search-sort-option:hover:not(:disabled) { background: var(--colorNeutralBackground1Hover); }
-  .search-sort-option[aria-pressed="true"] { color: var(--colorBrandForeground1); background: var(--colorBrandBackground2); box-shadow: inset 0 -2px var(--colorBrandStroke1); }
-  .search-sort-option:disabled { color: var(--colorNeutralForegroundDisabled); }
-  :global(.search-preview-action[data-fluent-owner="routes-home-files-page"]) { font-weight: 400; }
-  .search-preview-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; }
+  @media (prefers-reduced-motion: reduce) {
+    .files-search-field {
+      transition: none;
+    }
+    .search-preview-panel {
+      animation: none;
+    }
+  }
 
   @media (pointer: coarse) {
     .files-search-input { font-size: 16px; }
-    .server-search-form { --files-field-height: 44px; }
-    .search-sort-option { min-height: 44px; }
   }
   @media (forced-colors: active) {
     :global(html[data-window-backdrop]) .files-page,
@@ -664,7 +463,6 @@
     :global(html[data-window-backdrop]) .files-page :global(.explorer-status-bar) { background: Canvas; }
     .files-search-field { color: FieldText; background: Field; border-color: ButtonText; }
     [data-search-box]:has([data-focus-ring="delegated"]:focus) { outline: 2px solid Highlight; outline-offset: -2px; box-shadow: none; }
-    .search-sort-option[aria-pressed="true"] { color: HighlightText; background: Highlight; box-shadow: none; outline: 1px solid Highlight; }
   }
 
   .revision-graph-row {
@@ -764,167 +562,6 @@
   />
 {/if}
 
-{#if workspace.searchDialog.open}
-  <ModalFrame
-    title={$t('files.searchTitle')}
-    maxWidth="max-w-3xl"
-    resizable
-    maximizable
-    minWidth={520}
-    minHeight={360}
-    closeLabel={$t('common.close')}
-    onClose={workspace.closeSearchDialog}
-  >
-    <form class="server-search-form" style:--search-row-height={`${workspace.searchRowHeight}px`} onsubmit={(e) => { e.preventDefault(); workspace.runServerSearch(); }}>
-      <div class="server-search-query">
-        <div class="files-search-field cfms-field-surface" data-search-box>
-        <input
-          class="files-search-input cfms-native-field"
-          data-focus-ring="delegated"
-          bind:value={workspace.searchDialog.query}
-          bind:this={workspace.searchDialogInput}
-          placeholder={$t('files.searchPlaceholder')}
-          aria-label={$t('files.searchPlaceholder')}
-          disabled={workspace.searchDialog.loading}
-        />
-        {#if workspace.searchDialog.query}
-          <FluentButton data-fluent-owner="routes-home-files-page"
-            type="button"
-            appearance="subtle"
-            class="files-search-clear"
-            iconOnly
-            aria-label={$t('common.clear')}
-            disabled={workspace.searchDialog.loading}
-            onclick={() => {
-              workspace.searchDialog.query = '';
-              workspace.searchDialogInput?.focus({ preventScroll: true });
-            }}
-          >
-            <Icon name="close" size="16px" />
-          </FluentButton>
-        {/if}
-        </div>
-        <FluentButton data-fluent-owner="routes-home-files-page"
-          type="submit"
-          disabled={workspace.searchDialog.loading}
-          appearance="primary"
-          class="server-search-action"
-        >
-          {$t('files.serverSearch')}
-        </FluentButton>
-      </div>
-
-      <div class="server-search-controls">
-        <label class="flex items-center gap-2">
-          <MdCheckbox
-            bind:checked={workspace.searchDialog.searchDocuments}
-            ariaLabel={$t('files.searchDocuments')}
-            disabled={workspace.searchDialog.loading}
-          />
-          {$t('files.searchDocuments')}
-        </label>
-        <label class="flex items-center gap-2">
-          <MdCheckbox
-            bind:checked={workspace.searchDialog.searchDirectories}
-            ariaLabel={$t('files.searchDirectories')}
-            disabled={workspace.searchDialog.loading}
-          />
-          {$t('files.searchDirectories')}
-        </label>
-
-        <div class="search-sort" role="toolbar" tabindex="-1" aria-label={$t('workspace.sort')} onkeydown={(event) => focusRovingItem(event, event.currentTarget as HTMLElement, { selector: '[data-search-sort]', orientation: 'horizontal' })}>
-          {#each ['name', 'size', 'modified'] as field}
-            <button data-fluent-owner="routes-home-files-page"
-              data-search-sort
-              tabindex={workspace.searchDialog.sortBy === field ? 0 : -1}
-              type="button"
-              class="search-sort-option"
-              aria-pressed={workspace.searchDialog.sortBy === field}
-              disabled={workspace.searchDialog.loading}
-              onclick={() => workspace.setSearchDialogSort(field as SortField)}
-            >
-              {workspace.searchSortLabel(field as SortField)}
-            </button>
-          {/each}
-        </div>
-        <FluentButton data-fluent-owner="routes-home-files-page"
-          type="button"
-          disabled={workspace.searchDialog.loading}
-          title={workspace.searchDialog.sortOrder === 'asc' ? $t('files.ascending') : $t('files.descending')}
-          onclick={workspace.toggleSearchDialogSortOrder}
-          appearance="outline"
-          class="server-search-action"
-        >
-          <Icon name={workspace.searchDialog.sortOrder === 'asc' ? 'arrowUpward' : 'arrowDownward'} size="16px" />
-          {workspace.searchDialog.sortOrder === 'asc' ? $t('files.ascending') : $t('files.descending')}
-        </FluentButton>
-      </div>
-
-      {#if workspace.searchDialog.results}
-        <div class="server-search-results">
-          <div class="server-search-summary" role="status">
-            <span>
-              {workspace.searchDialog.results.total_count === 0 && !workspace.searchDialog.loading
-                ? $t('files.searchNoResults', { values: { query: workspace.searchDialog.resultQuery } })
-                : $t('files.searchResultCount', { values: { count: workspace.searchDialog.results.total_count, query: workspace.searchDialog.resultQuery } })}
-            </span>
-            {#if workspace.searchDialog.loading}
-              <span class="inline-flex shrink-0 items-center gap-2">
-                <ProgressRing size={14} strokeWidth={2.5} label={$t('common.loadingEllipsis')} />
-                {$t('common.loadingEllipsis')}
-              </span>
-            {/if}
-          </div>
-          <VirtualList
-            items={workspace.searchResultRows}
-            keyOf={(row) => row.kind === 'directory'
-              ? `directory:${row.directory.id}`
-              : `document:${row.document.id}`}
-            estimateSize={workspace.searchRowHeight}
-            overscan={10}
-            threshold={120}
-            resetKey={workspace.searchDialogResetKey}
-            viewportClass="server-search-list-viewport"
-            keyboardNavigation
-            keyboardTargetSelector="button"
-          >
-            {#snippet children(row, index)}
-              {#if row.kind === 'directory'}
-                <button
-                  type="button"
-                  onclick={() => workspace.navigateToSearchDirectory(row.directory)}
-                  class="server-search-result"
-                  class:server-search-result--last={index === workspace.searchResultRows.length - 1}
-                >
-                  <span class="text-md3-primary-emphasis"><Icon name="folder" size="20px" /></span>
-                  <span class="server-search-result-name">{row.directory.name}</span>
-                  <span class="server-search-result-detail">{formatDate(row.directory.created_time)}</span>
-                </button>
-              {:else}
-                <button
-                  type="button"
-                  onclick={() => workspace.navigateToSearchDocument(row.document)}
-                  class="server-search-result"
-                  class:server-search-result--last={index === workspace.searchResultRows.length - 1}
-                >
-                  <span class="text-md3-on-surface-variant"><Icon name="filePresent" size="20px" /></span>
-                  <span class="server-search-result-name">{row.document.name ?? row.document.title}</span>
-                  <span class="server-search-result-detail">{formatBytes(row.document.size)}</span>
-                </button>
-              {/if}
-            {/snippet}
-          </VirtualList>
-        </div>
-      {:else if workspace.searchDialog.loading}
-        <div class="flex items-center gap-2 py-6 text-sm text-md3-on-surface-variant">
-          <ProgressRing size={18} strokeWidth={2.5} label={$t('common.loadingEllipsis')} />
-          {$t('common.loadingEllipsis')}
-        </div>
-      {/if}
-    </form>
-  </ModalFrame>
-{/if}
-
 {#if workspace.detailTitle}
   <ModalFrame title={workspace.detailTitle} maxWidth="max-w-lg" closeLabel={$t('common.close')} onClose={() => (workspace.detailTitle = null)}>
       <div class="p-5 space-y-3 max-h-[70vh] overflow-auto">
@@ -935,29 +572,6 @@
           </div>
         {/each}
       </div>
-  </ModalFrame>
-{/if}
-
-{#if workspace.authorizeDialog}
-  <ModalFrame
-    title={workspace.authorizeDialog.title}
-    maxWidth="max-w-2xl"
-    resizable
-    maximizable
-    minWidth={520}
-    minHeight={480}
-    closeLabel={$t('common.close')}
-    onClose={() => (workspace.authorizeDialog = null)}
-  >
-    <AuthorizeAccessDialog
-      targetName={workspace.authorizeDialog.targetName}
-      targetType={workspace.authorizeDialog.targetType}
-      canListUsers={authStore.permissions.includes('list_users')}
-      canListGroups={authStore.permissions.includes('list_groups')}
-      saving={workspace.authorizeDialog.saving}
-      onSubmit={workspace.handleSubmitAuthorize}
-      onCancel={() => (workspace.authorizeDialog = null)}
-    />
   </ModalFrame>
 {/if}
 
@@ -985,79 +599,19 @@
     originalParentId={workspace.currentFolderId}
     initialBreadcrumb={workspace.moveInitialBreadcrumb}
     excludedDirectoryIds={workspace.batchMoveDialog.excludedDirectoryIds}
+    requiredDestinationMask={workspace.batchMoveDestinationMask}
     moving={workspace.batchMoveDialog.saving}
     onMove={workspace.handleBatchMoveToTarget}
     onCancel={() => (workspace.batchMoveDialog = null)}
   />
 {/if}
 
-{#if workspace.accessEntriesDialog}
-  <ModalFrame
-    title={workspace.accessEntriesDialog.title}
-    maxWidth="max-w-5xl"
-    resizable
-    maximizable
-    minWidth={720}
-    minHeight={360}
-    closeLabel={$t('common.close')}
-    onClose={() => (workspace.accessEntriesDialog = null)}
-  >
-      <div class="h-full max-h-[70vh] overflow-auto p-5">
-        {#if workspace.accessEntriesDialog.entries.length === 0}
-          <p class="text-sm text-md3-on-surface-variant text-center py-8">
-            {$t('files.noAccessEntries')}
-          </p>
-        {:else}
-          <table class="min-w-[860px] w-full text-left text-sm">
-            <thead class="text-xs uppercase text-md3-on-surface-variant">
-              <tr>
-                <th class="px-3 py-2">{$t('files.id')}</th>
-                <th class="px-3 py-2">{$t('files.entityType')}</th>
-                <th class="px-3 py-2">{$t('files.entityName')}</th>
-                <th class="px-3 py-2">{$t('files.accessType')}</th>
-                <th class="px-3 py-2">{$t('files.startTime')}</th>
-                <th class="px-3 py-2">{$t('files.endTime')}</th>
-                <th class="px-3 py-2 text-right">{$t('files.actions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each workspace.accessEntriesDialog.entries as entry (entry.id)}
-                {@const subject = accessEntrySubject(entry)}
-                <tr class="border-t border-md3-outline/50">
-                  <td class="px-3 py-2 text-xs text-md3-on-surface-variant">{entry.id}</td>
-                  <td class="px-3 py-2">{subject.type || '—'}</td>
-                  <td class="px-3 py-2">{subject.name || '—'}</td>
-                  <td class="px-3 py-2">{entry.access_type}</td>
-                  <td class="px-3 py-2 whitespace-nowrap">{formatDate(entry.start_time)}</td>
-                  <td class="px-3 py-2 whitespace-nowrap">{formatDate(entry.end_time)}</td>
-                  <td class="px-3 py-2 text-right">
-                    <FluentButton data-fluent-owner="routes-home-files-page"
-                      title={$t('files.revoke')}
-                      aria-label={$t('files.revoke')}
-                      onclick={() => workspace.handleRevokeAccess(entry.id)}
-                      type="button"
-                      appearance="subtle"
-                      tone="danger"
-                      class="rounded bg-md3-error-container p-2 text-md3-on-error-container transition-all "
-                      iconOnly
-                    >
-                      <Icon name="delete" size="17px" />
-                    </FluentButton>
-                  </td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        {/if}
-      </div>
-  </ModalFrame>
-{/if}
-
 {#if workspace.batchAccessRulesDialog}
   <BatchAccessRulesDialog
     targets={workspace.batchAccessRulesDialog.targets}
     initialTemplateKey={workspace.batchAccessRulesDialog.initialTemplateKey}
-    canReadTemplate={workspace.hasPermission('view_access_rules')}
+    canListUsers={authStore.permissions.includes('list_users')}
+    canListGroups={authStore.permissions.includes('list_groups')}
     checkGuard={workspace.batchAccessRulesGuard}
     onApplied={workspace.refreshAfterBatchAccessRules}
     onRulesApplied={workspace.recordAccessRulesHistory}
@@ -1077,9 +631,14 @@
     onClose={() => (workspace.accessRulesDialog = null)}
   >
     <AccessRulesManager
-      rules={workspace.accessRulesDialog.rules}
-      inheritParent={workspace.accessRulesDialog.inheritParent}
+      dacl={workspace.accessRulesDialog.dacl}
+      annotatedDacl={workspace.accessRulesDialog.annotatedDacl}
+      targetObjectType={workspace.accessRulesDialog.objectType}
+      serverDiagnostics={workspace.accessRulesDialog.serverDiagnostics}
+      canListUsers={authStore.permissions.includes('list_users')}
+      canListGroups={authStore.permissions.includes('list_groups')}
       saving={workspace.accessRulesDialog.saving}
+      readOnly={workspace.accessRulesDialog.readOnly}
       onSave={workspace.handleSaveAccessRules}
       onCancel={() => (workspace.accessRulesDialog = null)}
     />
@@ -1242,18 +801,20 @@
                 </div>
 
                 <div class="flex items-center gap-1 py-3">
-                  <FluentButton data-fluent-owner="routes-home-files-page"
-                    title={$t('common.download')}
-                    onclick={() => workspace.handleDownloadRevision(row.revision)}
-                    type="button"
-                    appearance="subtle"
-                    class="rounded p-2 text-md3-on-surface-variant transition-colors hover:bg-md3-surface-container-high hover:text-md3-on-surface"
-                    iconOnly
-                    aria-label={$t('common.download')}
-                  >
-                    <Icon name="download" size="18px" />
-                  </FluentButton>
-                  {#if !row.revision.is_current}
+                  {#if workspace.canDownloadRevision(row.revision)}
+                    <FluentButton data-fluent-owner="routes-home-files-page"
+                      title={$t('common.download')}
+                      onclick={() => workspace.handleDownloadRevision(row.revision)}
+                      type="button"
+                      appearance="subtle"
+                      class="rounded p-2 text-md3-on-surface-variant transition-colors hover:bg-md3-surface-container-high hover:text-md3-on-surface"
+                      iconOnly
+                      aria-label={$t('common.download')}
+                    >
+                      <Icon name="download" size="18px" />
+                    </FluentButton>
+                  {/if}
+                  {#if !row.revision.is_current && workspace.canSetCurrentRevision}
                     <FluentButton data-fluent-owner="routes-home-files-page"
                       title={$t('files.setCurrentRevision')}
                       onclick={() => workspace.handleSetCurrentRevision(row.revision)}
@@ -1265,6 +826,8 @@
                     >
                       <Icon name="pushPin" size="18px" />
                     </FluentButton>
+                  {/if}
+                  {#if !row.revision.is_current && workspace.canDeleteRevision}
                     <FluentButton data-fluent-owner="routes-home-files-page"
                       title={$t('files.deleteRevision')}
                       onclick={() => workspace.handleDeleteRevision(row.revision)}

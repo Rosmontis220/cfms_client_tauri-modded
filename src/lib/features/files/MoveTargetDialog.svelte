@@ -1,27 +1,30 @@
 <script lang="ts">
-  import FluentButton from '$lib/shared/ui/FluentButton.svelte';
+  import FluentButton from '#lib/shared/ui/FluentButton.svelte';
   import { onMount } from 'svelte';
   import { _ as t } from 'svelte-i18n';
   import {
-    listDirectory,
     type ServerDirectoryEntry,
     type ServerObjectType,
-  } from '$lib/api';
+  } from '#lib/api.ts';
   import {
     excludedDirectorySet,
     formatDirectoryPath,
     normalizeDirectoryId,
-    ROOT_DIRECTORY_ID,
     sameDirectoryId,
     type DirectoryBreadcrumbSegment,
-  } from '$lib/features/files/file-browser';
-  import Breadcrumb from '$lib/features/files/Breadcrumb.svelte';
-  import DialogActionButton from '$lib/shared/ui/DialogActionButton.svelte';
-  import Icon from '$lib/shared/ui/Icon.svelte';
-  import ModalFrame from '$lib/shared/ui/ModalFrame.svelte';
-  import ProgressRing from '$lib/shared/ui/ProgressRing.svelte';
-  import VirtualList from '$lib/shared/ui/VirtualList.svelte';
-  import { formatUserFacingError } from '$lib/shared/errors/user-facing-errors';
+  } from '#lib/features/files/file-browser.ts';
+  import {
+    EFFECTIVE_OP,
+    hasAllEffectiveOps,
+    hasEffectiveOp,
+  } from '#lib/features/access/effective-permissions.ts';
+  import { createDirectoryPickerState } from '#lib/features/files/directory-picker-state.svelte.ts';
+  import Breadcrumb from '#lib/features/files/Breadcrumb.svelte';
+  import DialogActionButton from '#lib/shared/ui/DialogActionButton.svelte';
+  import Icon from '#lib/shared/ui/Icon.svelte';
+  import ModalFrame from '#lib/shared/ui/ModalFrame.svelte';
+  import ProgressRing from '#lib/shared/ui/ProgressRing.svelte';
+  import VirtualList from '#lib/shared/ui/VirtualList.svelte';
 
   type MoveTargetRow =
     | { kind: 'parent' }
@@ -35,6 +38,7 @@
     originalParentId = null,
     initialBreadcrumb = [],
     excludedDirectoryIds = [],
+    requiredDestinationMask,
     moving = false,
     onMove,
     onCancel,
@@ -46,17 +50,19 @@
     originalParentId?: string | null;
     initialBreadcrumb?: DirectoryBreadcrumbSegment[];
     excludedDirectoryIds?: string[];
+    requiredDestinationMask?: number;
     moving?: boolean;
     onMove: (targetFolderId: string | null) => void;
     onCancel: () => void;
   } = $props();
 
-  let currentFolderId = $state<string | null>(null);
-  let parentId = $state<string | null>(null);
-  let folders = $state<ServerDirectoryEntry[]>([]);
-  let breadcrumb = $state<DirectoryBreadcrumbSegment[]>([]);
-  let loading = $state(false);
-  let loadError = $state<string | null>(null);
+  const picker = createDirectoryPickerState();
+  const currentFolderId = $derived(picker.currentFolderId);
+  const parentId = $derived(picker.parentId);
+  const folders = $derived(picker.folders);
+  const breadcrumb = $derived(picker.breadcrumb);
+  const loading = $derived(picker.loading);
+  const loadError = $derived(picker.loadError);
 
   const title = $derived(
     objectType === 'directory'
@@ -64,7 +70,14 @@
       : $t('files.moveDocumentTitle', { values: { name: objectName } }),
   );
   const excludedIds = $derived(excludedDirectorySet(excludedDirectoryIds));
-  const visibleFolders = $derived(folders.filter((folder) => !excludedIds.has(folder.id)));
+  const visibleFolders = $derived(
+    folders.filter(
+      (folder) => !excludedIds.has(folder.id) && hasEffectiveOp(folder.effective_mask, EFFECTIVE_OP.LIST_DIRECTORY),
+    ),
+  );
+  const effectiveRequiredMask = $derived(
+    requiredDestinationMask ?? (objectType === 'directory' ? EFFECTIVE_OP.CREATE_DIRECTORY : EFFECTIVE_OP.CREATE_DOCUMENT),
+  );
   const currentPath = $derived(formatDirectoryPath(breadcrumb));
   const normalizedNavigationRootId = $derived(normalizeDirectoryId(navigationRootId));
   const parentTargetId = $derived.by<string | null | undefined>(() => {
@@ -93,80 +106,39 @@
     !moving
       && !loading
       && loadError === null
-      && !sameDirectoryId(currentFolderId, originalParentId),
+      && !sameDirectoryId(currentFolderId, originalParentId)
+      && hasAllEffectiveOps(picker.currentFolderEffectiveMask, effectiveRequiredMask),
   );
 
   onMount(() => {
-    currentFolderId = normalizeDirectoryId(initialFolderId);
-    breadcrumb = [...initialBreadcrumb];
-    void loadDirectory(currentFolderId);
+    picker.initialize(initialFolderId, initialBreadcrumb);
+    void picker.loadDirectory(picker.currentFolderId);
   });
 
-  async function loadDirectory(folderId: string | null): Promise<boolean> {
-    loading = true;
-    loadError = null;
-
-    try {
-      const normalizedFolderId = normalizeDirectoryId(folderId);
-      const response = await listDirectory(normalizedFolderId);
-      currentFolderId = normalizedFolderId;
-      folders = response.folders;
-      parentId = normalizeDirectoryId(response.parent_id);
-      return true;
-    } catch (err) {
-      loadError = formatError(err);
-      folders = [];
-      parentId = null;
-      return false;
-    } finally {
-      loading = false;
-    }
+  function loadDirectory(folderId: string | null) {
+    return picker.loadDirectory(folderId);
   }
 
-  async function navigateToFolder(folder: ServerDirectoryEntry) {
-    const ok = await loadDirectory(folder.id);
-    if (ok) {
-      breadcrumb = [...breadcrumb, { label: folder.name, id: folder.id }];
-    }
+  function navigateToFolder(folder: ServerDirectoryEntry) {
+    return picker.navigateToFolder(folder);
   }
 
-  async function navigateToParent() {
+  function navigateToParent() {
     if (parentTargetId === undefined) return;
-    const ok = await loadDirectory(parentTargetId);
-    if (ok && breadcrumb.length > 0) {
-      breadcrumb = breadcrumb.slice(0, -1);
-    }
+    return picker.navigateToParent(parentTargetId);
   }
 
-  async function navigateToRoot() {
-    const ok = await loadDirectory(null);
-    if (ok) {
-      breadcrumb = [];
-    }
+  function navigateToRoot() {
+    return picker.navigateToRoot();
   }
 
-  async function navigateByBreadcrumb(targetId: string) {
-    if (targetId === ROOT_DIRECTORY_ID) {
-      await navigateToRoot();
-      return;
-    }
-
-    const index = breadcrumb.findIndex((segment) => segment.id === targetId);
-    if (index < 0) return;
-
-    const ok = await loadDirectory(targetId);
-    if (ok) {
-      breadcrumb = breadcrumb.slice(0, index + 1);
-    }
+  function navigateByBreadcrumb(targetId: string) {
+    return picker.navigateByBreadcrumb(targetId);
   }
 
   function handleMoveHere() {
     if (!canMoveHere) return;
     onMove(currentFolderId);
-  }
-
-  function formatError(err: unknown): string {
-    return formatUserFacingError(err);
   }
 </script>
 
@@ -241,6 +213,7 @@
               tone="danger"
               class="rounded bg-md3-error-container px-3 py-1.5 text-xs font-medium text-md3-on-error-container transition-all "
             >
+              <Icon name="refresh" size="16px" />
               {$t('common.refresh')}
             </FluentButton>
             <FluentButton data-fluent-owner="lib-components-move-target-dialog"
@@ -249,6 +222,7 @@
               appearance="subtle"
               class="rounded bg-md3-surface-container-high px-3 py-1.5 text-xs font-medium text-md3-on-surface-variant transition-all "
             >
+              <Icon name="home" size="16px" />
               {$t('files.goToRoot')}
             </FluentButton>
           </div>

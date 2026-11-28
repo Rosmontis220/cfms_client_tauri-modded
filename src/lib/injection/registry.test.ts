@@ -1,19 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SettingsEntry } from '$lib/features/settings/settings-entries';
+import type { SettingsEntry } from '#lib/features/settings/settings-entries.ts';
 
 const order = vi.hoisted(() => [] as string[]);
 
-vi.mock('$lib/file-auto-check-events', () => ({
+vi.mock('#lib/file-auto-check-events.ts', () => ({
   initFileAutoCheck: async () => { order.push('file-auto-check'); },
   disposeFileAutoCheck: () => { order.push('dispose-file-auto-check'); },
   refreshFileAutoCheckState: async () => {},
 }));
 
-vi.mock('$lib/desktop-shell', () => ({
+vi.mock('#lib/desktop-shell.ts', () => ({
   initDesktopShell: async () => { order.push('desktop-shell'); },
 }));
 
-vi.mock('$lib/api', () => ({
+vi.mock('#lib/api.ts', () => ({
   getLocalIpAddresses: async () => ['192.0.2.10'],
 }));
 
@@ -41,9 +41,10 @@ describe('built-in contributions', () => {
     const items = registry.getCustomNavigationItems();
     const slotOf = (id: string) => items.find((item) => item.id === id)?.slot ?? 'top';
 
-    expect(items.map((item) => item.id)).toEqual(['notifications', 'chat', 'tools']);
+    expect(items.map((item) => item.id)).toEqual(['notifications', 'chat', 'irc', 'tools']);
     expect(slotOf('notifications')).toBe('top');
     expect(slotOf('chat')).toBe('belowFavorites');
+    expect(slotOf('irc')).toBe('belowFavorites');
     expect(slotOf('tools')).toBe('belowFavorites');
   });
 

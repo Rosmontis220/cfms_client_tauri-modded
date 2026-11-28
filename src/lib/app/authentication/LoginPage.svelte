@@ -1,29 +1,29 @@
 <script lang="ts">
   import { _ as t } from 'svelte-i18n';
-  import { authStore } from "$lib/features/authentication/auth-state.svelte.ts";
-  import { unlockPreferenceDek, discardLockedPreferenceData } from "$lib/api";
-  import Icon from "$lib/shared/ui/Icon.svelte";
-  import ProgressRing from "$lib/shared/ui/ProgressRing.svelte";
-  import AvatarPreview from "$lib/features/authentication/AvatarPreview.svelte";
-  import AuthServerContext from "$lib/features/authentication/AuthServerContext.svelte";
-  import ConnectionSecurity from '$lib/features/connection/ConnectionSecurity.svelte';
-  import AuthScene from "$lib/shared/ui/AuthScene.svelte";
-  import AccountDisabledNotice from "$lib/features/authentication/AccountDisabledNotice.svelte";
-  import DialogActionButton from "$lib/shared/ui/DialogActionButton.svelte";
-  import FluentTextInput from "$lib/shared/ui/FluentTextInput.svelte";
-  import FluentButton from "$lib/shared/ui/FluentButton.svelte";
-  import MdCheckbox from '$lib/shared/ui/MdCheckbox.svelte';
-  import MdOutlinedField from "$lib/shared/ui/MdOutlinedField.svelte";
-  import ModalFrame from "$lib/shared/ui/ModalFrame.svelte";
-  import CorruptedPreferenceDialog from "$lib/features/authentication/CorruptedPreferenceDialog.svelte";
-  import AuthenticationDialog from "$lib/features/authentication/AuthenticationDialog.svelte";
-  import ChangePasswordDialog from "$lib/features/authentication/ChangePasswordDialog.svelte";
-  import { flyScale } from '$lib/shared/motion/transitions';
-  import { openKeyboardShortcutHelp } from '$lib/shared/ui/keyboard';
-  import PrivateKeyField from '$lib/features/authentication/PrivateKeyField.svelte';
-  import SignInOptions from '$lib/features/authentication/SignInOptions.svelte';
-  import PublicKeyVerification from '$lib/features/authentication/PublicKeyVerification.svelte';
-  import PreferenceUnlockDialog from '$lib/features/authentication/PreferenceUnlockDialog.svelte';
+  import { authStore } from "#lib/features/authentication/auth-state.svelte.ts";
+  import { unlockPreferenceDek, discardLockedPreferenceData } from "#lib/api.ts";
+  import Icon from "#lib/shared/ui/Icon.svelte";
+  import ProgressRing from "#lib/shared/ui/ProgressRing.svelte";
+  import AvatarPreview from "#lib/features/authentication/AvatarPreview.svelte";
+  import AuthServerContext from "#lib/features/authentication/AuthServerContext.svelte";
+  import ConnectionSecurity from '#lib/features/connection/ConnectionSecurity.svelte';
+  import AuthScene from "#lib/shared/ui/AuthScene.svelte";
+  import AccountDisabledNotice from "#lib/features/authentication/AccountDisabledNotice.svelte";
+  import DialogActionButton from "#lib/shared/ui/DialogActionButton.svelte";
+  import FluentTextInput from "#lib/shared/ui/FluentTextInput.svelte";
+  import FluentButton from "#lib/shared/ui/FluentButton.svelte";
+  import MdCheckbox from '#lib/shared/ui/MdCheckbox.svelte';
+  import MdOutlinedField from "#lib/shared/ui/MdOutlinedField.svelte";
+  import ModalFrame from "#lib/shared/ui/ModalFrame.svelte";
+  import CorruptedPreferenceDialog from "#lib/features/authentication/CorruptedPreferenceDialog.svelte";
+  import AuthenticationDialog from "#lib/features/authentication/AuthenticationDialog.svelte";
+  import ChangePasswordDialog from "#lib/features/authentication/ChangePasswordDialog.svelte";
+  import { flyScale } from '#lib/shared/motion/transitions.ts';
+  import { openKeyboardShortcutHelp } from '#lib/shared/ui/keyboard.ts';
+  import PrivateKeyField from '#lib/features/authentication/PrivateKeyField.svelte';
+  import SignInOptions from '#lib/features/authentication/SignInOptions.svelte';
+  import PublicKeyVerification from '#lib/features/authentication/PublicKeyVerification.svelte';
+  import PreferenceUnlockDialog from '#lib/features/authentication/PreferenceUnlockDialog.svelte';
   import { createLoginFlow } from './LoginPage.svelte.ts';
   const workspace = createLoginFlow();
   const { measureCredential } = workspace;
@@ -250,7 +250,7 @@
         </div>
 
         {:else}
-          <PrivateKeyField bind:selection={workspace.privateKey} bind:passphrase={workspace.keyPassphrase} disabled={workspace.busy} invalid={Boolean(workspace.fieldErrors.password)} describedBy={workspace.fieldErrors.password ? 'login-key-error' : undefined} />
+          <PrivateKeyField bind:selection={workspace.privateKey} bind:passphrase={workspace.keyPassphrase} username={workspace.username} disabled={workspace.busy} invalid={Boolean(workspace.fieldErrors.password)} describedBy={workspace.fieldErrors.password ? 'login-key-error' : undefined} />
           {#if workspace.fieldErrors.password}<p id="login-key-error" role="alert" class="text-xs text-md3-error mt-2">{workspace.fieldErrors.password}</p>{/if}
         {/if}
         </div>
@@ -356,7 +356,7 @@
 
 {#if workspace.keyInteraction}
   <ModalFrame title={$t('publicKey.keyTitle')} onClose={workspace.cancelKeyLogin} maxWidth="max-w-md">
-    <PublicKeyVerification interactionId={workspace.keyInteraction} onComplete={(completed) => { if (workspace.keyInteraction === completed) workspace.keyInteraction = null; }} onCancel={() => { workspace.keyInteraction = null; }} />
+    <PublicKeyVerification interactionId={workspace.keyInteraction} username={workspace.username} onComplete={(completed) => { if (workspace.keyInteraction === completed) workspace.keyInteraction = null; }} onCancel={() => { workspace.keyInteraction = null; }} />
   </ModalFrame>
 {/if}
 {#if workspace.migrationVisible}

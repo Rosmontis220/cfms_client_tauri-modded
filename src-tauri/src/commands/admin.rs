@@ -46,32 +46,39 @@ fn current_user_nickname_update(
     (current_id == Some(user_id)).then(|| nickname.unwrap_or(username).to_string())
 }
 
-#[tauri::command]
-pub async fn list_users(
-    state: tauri::State<'_, AppHandleState>,
+async fn fetch_all_offset_pages(
+    state: &AppHandleState,
+    action: &str,
+    items_key: &str,
+    label: &str,
+    extra: Option<serde_json::Map<String, serde_json::Value>>,
 ) -> Result<serde_json::Value, String> {
-    let mut users = Vec::new();
+    let mut items = Vec::new();
     let mut offset = 0u32;
     let mut total = 0u32;
 
     loop {
-        let page = server_action_json(
-            &state,
-            "core.user.list",
-            serde_json::json!({ "offset": offset, "count": SERVER_CURSOR_PAGE_SIZE }),
-        )
-        .await?;
+        let mut data = serde_json::Map::new();
+        data.insert("offset".into(), serde_json::json!(offset));
+        data.insert("count".into(), serde_json::json!(SERVER_CURSOR_PAGE_SIZE));
+        if let Some(extra_fields) = &extra {
+            for (k, v) in extra_fields {
+                data.insert(k.clone(), v.clone());
+            }
+        }
+
+        let page = server_action_json(state, action, serde_json::Value::Object(data)).await?;
         total = page
             .get("total")
             .and_then(|value| value.as_u64())
             .unwrap_or(total as u64) as u32;
-        let page_users = page
-            .get("users")
+        let page_items = page
+            .get(items_key)
             .and_then(|value| value.as_array())
             .cloned()
             .unwrap_or_default();
-        let count = page_users.len() as u32;
-        users.extend(page_users);
+        let count = page_items.len() as u32;
+        items.extend(page_items);
 
         if !page
             .get("has_more")
@@ -81,19 +88,26 @@ pub async fn list_users(
             break;
         }
         if count == 0 {
-            return Err("list_users reported more pages without users".to_string());
+            return Err(format!("{label} reported more pages without {items_key}"));
         }
         offset += count;
     }
 
-    let count = users.len();
+    let count = items.len();
     Ok(serde_json::json!({
-        "users": users,
+        items_key: items,
         "total": total,
         "offset": 0,
         "count": count,
         "has_more": false,
     }))
+}
+
+#[tauri::command]
+pub async fn list_users(
+    state: tauri::State<'_, AppHandleState>,
+) -> Result<serde_json::Value, String> {
+    fetch_all_offset_pages(&state, "core.user.list", "users", "list_users", None).await
 }
 
 #[tauri::command]
@@ -223,15 +237,7 @@ pub async fn set_user_username(
         },
     )
     .await
-    .map_err(|error| {
-        if let Some(code) = error.status {
-            super::shared_helpers::format_server_error_parts(code, &error.message, &error.data)
-        } else if error.sent {
-            format!("CFMS_REQUEST_UNCONFIRMED: {}", error.message)
-        } else {
-            error.message
-        }
-    })?;
+    .map_err(super::server_actions::map_action_failure)?;
     let guard = state.inner.auth_update.lock().await;
     identity.ensure_current_locked(&state.inner, &guard).await?;
     if own {
@@ -491,62 +497,17 @@ pub async fn set_lockdown(
         .get("status")
         .and_then(serde_json::Value::as_bool)
         .unwrap_or(status);
-    let applied_reason = applied_status
-        .then(|| response.get("reason").and_then(serde_json::Value::as_str))
-        .flatten()
+    let applied_reason = response
+        .get("reason")
+        .and_then(serde_json::Value::as_str)
         .map(ToOwned::to_owned);
 
     state
         .inner
-        .app_lockdown
-        .store(applied_status, std::sync::atomic::Ordering::SeqCst);
-    *state.inner.lockdown_reason.write().await = applied_reason.clone();
-    let _ = state
-        .inner
-        .event_tx
-        .send(cfms_core::ServiceEvent::Lockdown {
-            status: applied_status,
-            reason: applied_reason,
-        });
+        .apply_lockdown(applied_status, applied_reason)
+        .await;
 
     Ok(response)
-}
-
-#[tauri::command]
-pub async fn block_user(
-    state: tauri::State<'_, AppHandleState>,
-    user_id: String,
-    block_types: Vec<String>,
-    target: serde_json::Value,
-    not_after: Option<f64>,
-    reason: Option<String>,
-) -> Result<serde_json::Value, String> {
-    let mut data = serde_json::json!({
-        "user_id": user_id,
-        "block_types": block_types,
-        "target": target,
-        "reason": operation_reason_value(reason),
-    });
-    if let Some(value) = not_after {
-        data["not_after"] = serde_json::json!(value);
-    }
-
-    server_action_json(&state, "core.user.block.create", data).await
-}
-
-#[tauri::command]
-pub async fn list_user_blocks(
-    state: tauri::State<'_, AppHandleState>,
-    user_id: String,
-) -> Result<serde_json::Value, String> {
-    let items = fetch_all_cursor_items(
-        &state,
-        "core.user.block.list",
-        serde_json::json!({ "user_id": user_id }),
-    )
-    .await?;
-
-    Ok(serde_json::json!({ "blocks": items }))
 }
 
 #[tauri::command]
@@ -672,36 +633,6 @@ pub async fn unlock_auth_lockouts(
     .await
 }
 
-#[tauri::command]
-pub async fn unblock_user(
-    state: tauri::State<'_, AppHandleState>,
-    block_id: String,
-) -> Result<bool, String> {
-    server_action_bool(
-        &state,
-        "core.user.block.delete",
-        serde_json::json!({ "block_id": block_id }),
-    )
-    .await
-}
-
-#[tauri::command]
-pub async fn update_user_block(
-    state: tauri::State<'_, AppHandleState>,
-    block_id: String,
-    reason: Option<String>,
-) -> Result<serde_json::Value, String> {
-    server_action_json(
-        &state,
-        "core.user.block.update",
-        serde_json::json!({
-            "block_id": block_id,
-            "reason": operation_reason_value(reason),
-        }),
-    )
-    .await
-}
-
 #[cfg(test)]
 mod operation_reason_tests {
     use super::operation_reason_value;
@@ -728,50 +659,7 @@ mod operation_reason_tests {
 pub async fn list_groups(
     state: tauri::State<'_, AppHandleState>,
 ) -> Result<serde_json::Value, String> {
-    let mut groups = Vec::new();
-    let mut offset = 0u32;
-    let mut total = 0u32;
-
-    loop {
-        let page = server_action_json(
-            &state,
-            "core.group.list",
-            serde_json::json!({ "offset": offset, "count": SERVER_CURSOR_PAGE_SIZE }),
-        )
-        .await?;
-        total = page
-            .get("total")
-            .and_then(|value| value.as_u64())
-            .unwrap_or(total as u64) as u32;
-        let page_groups = page
-            .get("groups")
-            .and_then(|value| value.as_array())
-            .cloned()
-            .unwrap_or_default();
-        let count = page_groups.len() as u32;
-        groups.extend(page_groups);
-
-        if !page
-            .get("has_more")
-            .and_then(|value| value.as_bool())
-            .unwrap_or(false)
-        {
-            break;
-        }
-        if count == 0 {
-            return Err("list_groups reported more pages without groups".to_string());
-        }
-        offset += count;
-    }
-
-    let count = groups.len();
-    Ok(serde_json::json!({
-        "groups": groups,
-        "total": total,
-        "offset": 0,
-        "count": count,
-        "has_more": false,
-    }))
+    fetch_all_offset_pages(&state, "core.group.list", "groups", "list_groups", None).await
 }
 
 #[tauri::command]
@@ -852,6 +740,7 @@ pub async fn view_audit_logs(
     cursor: Option<String>,
     page_size: Option<u32>,
     filters: Option<Vec<String>>,
+    exclude_filters: Option<Vec<String>>,
 ) -> Result<serde_json::Value, String> {
     let raw = server_action_json(
         &state,
@@ -860,6 +749,7 @@ pub async fn view_audit_logs(
             "cursor": cursor,
             "page_size": page_size.unwrap_or(SERVER_CURSOR_PAGE_SIZE).clamp(1, SERVER_CURSOR_PAGE_SIZE),
             "filters": filters.unwrap_or_default(),
+            "exclude_filters": exclude_filters.unwrap_or_default(),
         }),
     )
     .await?;
@@ -897,53 +787,19 @@ pub async fn list_user_keys(
     state: tauri::State<'_, AppHandleState>,
     user_id: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    let mut keys = Vec::new();
-    let mut offset = 0u32;
-    let mut total = 0u32;
-
-    loop {
-        let mut data = serde_json::json!({
-            "offset": offset,
-            "count": SERVER_CURSOR_PAGE_SIZE,
-        });
-        if let Some(user_id) = user_id.as_deref() {
-            data["user_id"] = serde_json::Value::String(user_id.to_string());
-        }
-
-        let page = server_action_json(&state, "core.user.key.list", data).await?;
-        total = page
-            .get("total")
-            .and_then(|value| value.as_u64())
-            .unwrap_or(total as u64) as u32;
-        let page_keys = page
-            .get("keys")
-            .and_then(|value| value.as_array())
-            .cloned()
-            .unwrap_or_default();
-        let count = page_keys.len() as u32;
-        keys.extend(page_keys);
-
-        if !page
-            .get("has_more")
-            .and_then(|value| value.as_bool())
-            .unwrap_or(false)
-        {
-            break;
-        }
-        if count == 0 {
-            return Err("list_user_keys reported more pages without keys".to_string());
-        }
-        offset += count;
-    }
-
-    let count = keys.len();
-    Ok(serde_json::json!({
-        "keys": keys,
-        "total": total,
-        "offset": 0,
-        "count": count,
-        "has_more": false,
-    }))
+    let extra = user_id.map(|id| {
+        let mut map = serde_json::Map::new();
+        map.insert("user_id".into(), serde_json::Value::String(id));
+        map
+    });
+    fetch_all_offset_pages(
+        &state,
+        "core.user.key.list",
+        "keys",
+        "list_user_keys",
+        extra,
+    )
+    .await
 }
 
 #[tauri::command]
