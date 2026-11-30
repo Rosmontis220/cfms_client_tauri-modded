@@ -28,8 +28,33 @@ pub fn sanitize_name(name: &str) -> String {
     }
 }
 
+/// Resolve a caller-supplied relative path, sanitizing each segment on its own.
+///
+/// Sanitizing the whole string first turned the separator into a space, so
+/// `新声 2026-11/HAIL.txt` was written as one file literally named
+/// `新声 2026-11 HAIL.txt` at the root of the library. The post-download check
+/// then looked for `新声 2026-11/HAIL.txt`, never found it, and refused to open
+/// the copy it had just written.
 pub fn prepare_named_file(root: &Path, name: &str) -> Result<PathBuf, String> {
-    prepare_file(root, &sanitize_name(name))
+    if name.contains('\0') || name.starts_with(['/', '\\']) {
+        return Err("Invalid download relative path".into());
+    }
+
+    let mut parts = Vec::new();
+    for raw in name.split(['/', '\\']) {
+        let part = raw.trim();
+        if part.is_empty() || part == "." {
+            continue;
+        }
+        if part == ".." {
+            return Err("Invalid download relative path".into());
+        }
+        parts.push(sanitize_name(part));
+    }
+    if parts.is_empty() {
+        return Err("Download filename is empty".into());
+    }
+    prepare_file(root, &parts.join("/"))
 }
 
 fn relative_parts(relative: &str) -> Result<Vec<String>, String> {
@@ -102,6 +127,32 @@ mod tests {
         assert_eq!(sanitize_name("CON.txt"), "_CON.txt");
         assert_eq!(sanitize_name(".."), "download");
     }
+    #[test]
+    fn named_files_keep_the_folder_they_came_from() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = prepare_named_file(temp.path(), "新声 2026-11/HAIL.txt").unwrap();
+
+        let root = temp.path().canonicalize().unwrap();
+        assert_eq!(path, root.join("新声 2026-11/HAIL.txt"));
+        assert_eq!(path.file_name().unwrap(), "HAIL.txt");
+        assert!(path.parent().unwrap().is_dir());
+        // The flattened name must not exist: that was the bug's signature.
+        assert!(!root.join("新声 2026-11 HAIL.txt").exists());
+    }
+
+    #[test]
+    fn named_files_are_sanitized_one_segment_at_a_time() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = prepare_named_file(temp.path(), "a:*?/b.txt").unwrap();
+        assert_eq!(path.file_name().unwrap(), "b.txt");
+        assert_eq!(path.parent().unwrap().file_name().unwrap(), "a");
+        // A colon inside a title is not a separator: it stays one flat name.
+        let titled = prepare_named_file(temp.path(), "周报: 11月.txt").unwrap();
+        assert_eq!(titled.file_name().unwrap(), "周报 11月.txt");
+        assert_eq!(titled.parent().unwrap(), temp.path().canonicalize().unwrap());
+        assert!(prepare_named_file(temp.path(), "../escape").is_err());
+    }
+
     #[test]
     fn untrusted_relative_paths_are_rejected() {
         let temp = tempfile::tempdir().unwrap();
