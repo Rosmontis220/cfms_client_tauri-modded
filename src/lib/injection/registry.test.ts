@@ -41,10 +41,9 @@ describe('built-in contributions', () => {
     const items = registry.getCustomNavigationItems();
     const slotOf = (id: string) => items.find((item) => item.id === id)?.slot ?? 'top';
 
-    expect(items.map((item) => item.id)).toEqual(['notifications', 'chat', 'irc', 'tools']);
+    expect(items.map((item) => item.id)).toEqual(['notifications', 'chat', 'tools']);
     expect(slotOf('notifications')).toBe('top');
     expect(slotOf('chat')).toBe('belowFavorites');
-    expect(slotOf('irc')).toBe('belowFavorites');
     expect(slotOf('tools')).toBe('belowFavorites');
   });
 

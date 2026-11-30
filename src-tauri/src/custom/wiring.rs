@@ -5,7 +5,6 @@
 //! the fork's implementation.
 
 use crate::custom::{desktop_shell, file_auto_check};
-use tauri::Manager;
 
 /// Applies fork-specific configuration to the main window before it is built.
 pub fn prepare_window_config(config: &mut tauri::utils::config::WindowConfig) {
@@ -27,9 +26,6 @@ pub fn register_services(
     manager: &mut cfms_service::runtime::manager::ServiceManager,
     app: &tauri::AppHandle,
 ) {
-    // Libera Chat keeps one socket per session; the commands read it from here.
-    app.manage(crate::irc::IrcState::default());
-
     // Automatic file-update checks. Owned by the backend (rather than by the
     // Webview) so the interval keeps running while the app is backgrounded on
     // mobile; see `custom::file_auto_check`.

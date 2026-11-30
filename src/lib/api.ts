@@ -27,4 +27,3 @@ export * from './api/access-batches';
 export * from './api/app-lock';
 
 export * from './api/server-settings';
-export * from './api/irc';

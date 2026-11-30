@@ -15,7 +15,6 @@ mod custom;
 pub use app_state::{AppHandleState, ConnectAttemptRegistry};
 mod github_credentials;
 mod local_data_reset;
-mod irc;
 mod localization;
 mod managed_auth_keys;
 mod migration;

@@ -9,7 +9,6 @@ import { appViewport } from './app-viewport';
 import { customMessages } from './custom-messages';
 import { notificationsCenter } from './notifications';
 import { chat } from './chat';
-import { irc } from './irc';
 import { tools } from './tools';
 import { desktopShell } from './desktop-shell';
 import { fileSync } from './file-sync';
@@ -21,7 +20,6 @@ export const CUSTOM_MODULES: readonly CustomModule[] = [
   appViewport,
   notificationsCenter,
   chat,
-  irc,
   tools,
   desktopShell,
   fileSync,

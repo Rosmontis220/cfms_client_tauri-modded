@@ -25,6 +25,8 @@
   // The modded build ships its own release channel; keep it selectable so users
   // can move between the three apps without editing stored settings.
   const sources: UpdateSource[] = ['official', 'custom', 'modded'];
+  /** This build publishes its own releases; reset must not point users at another app. */
+  const DEFAULT_UPDATE_SOURCE: UpdateSource = 'modded';
 
   let channel = $state<UpdateChannel>('stable');
   let source = $state<UpdateSource>('modded');
@@ -71,7 +73,7 @@
       } else {
         channel = appUpdateState.channel;
       }
-      if (savedSource === 'official' || savedSource === 'custom') {
+      if (savedSource === 'official' || savedSource === 'custom' || savedSource === 'modded') {
         source = savedSource;
         if (appUpdateState.source !== savedSource) appUpdateState.setUpdateSource(savedSource);
       } else {
@@ -186,10 +188,10 @@
         channel = 'stable';
         appUpdateState.setChannel('stable');
       }
-      if (source !== 'custom') {
-        await setSetting('update_source', 'custom');
-        source = 'custom';
-        appUpdateState.setUpdateSource('custom');
+      if (source !== DEFAULT_UPDATE_SOURCE) {
+        await setSetting('update_source', DEFAULT_UPDATE_SOURCE);
+        source = DEFAULT_UPDATE_SOURCE;
+        appUpdateState.setUpdateSource(DEFAULT_UPDATE_SOURCE);
       }
       if (!mirrorAcceleration) {
         await appUpdateState.setMirrorAcceleration(true);

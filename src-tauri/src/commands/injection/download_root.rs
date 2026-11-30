@@ -17,7 +17,7 @@ pub(crate) async fn resolve_download_root(
     {
         let path = std::path::PathBuf::from(&prefs.external_storage_path);
         if path.is_absolute() {
-            let root = path.join("downloads");
+            let root = external_download_root(&path);
             // Persist the resolved path as an unencrypted hint so that
             // the local-data-reset codepath (which runs before the DEK is
             // available) can locate and clean the download directory.
@@ -29,6 +29,87 @@ pub(crate) async fn resolve_download_root(
     // Clear any stale external-storage hint when falling back to the default.
     let _ = clear_download_root_hint(&state.app_data_dir);
     download_root(app_handle)
+}
+
+/// Resolve the download root for a folder the user chose in Settings.
+///
+/// The settings page shows that folder as *the* download directory, so it is
+/// used as the root itself. Builds up to 0.2.8 appended `downloads` to it
+/// blindly, so a user who picked the folder the app had just shown them ended
+/// up with a `downloads/downloads` tree. A library written that way is lifted
+/// one level so the path matches what the setting promises; nothing is ever
+/// overwritten, and if any move fails the nested layout is kept and used.
+fn external_download_root(chosen: &std::path::Path) -> std::path::PathBuf {
+    let nested = chosen.join("downloads");
+    let is_mirror = nested.join(".git").exists() || nested.join(".runtime").exists();
+    if !is_mirror || chosen.components().count() < 3 {
+        return chosen.to_path_buf();
+    }
+    match lift_nested_mirror(chosen, &nested) {
+        Ok(()) => chosen.to_path_buf(),
+        Err(error) => {
+            tracing::warn!("Keeping the nested download root {nested:?}: {error}");
+            nested
+        }
+    }
+}
+
+/// Move everything out of `<chosen>/downloads` into `<chosen>`, without ever
+/// replacing an entry that is already there.
+fn lift_nested_mirror(
+    chosen: &std::path::Path,
+    nested: &std::path::Path,
+) -> Result<(), String> {
+    let entries = std::fs::read_dir(nested)
+        .map_err(|e| format!("Failed to read {}: {e}", nested.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("Failed to read {}: {e}", nested.display()))?;
+        let from = entry.path();
+        let target = available_destination(chosen, &entry.file_name());
+        std::fs::rename(&from, &target).map_err(|e| {
+            format!("Failed to move {} to {}: {e}", from.display(), target.display())
+        })?;
+    }
+    // Only succeeds once every entry moved; a leftover keeps the nested tree
+    // intact and is reported to the caller as a failure.
+    std::fs::remove_dir(nested)
+        .map_err(|e| format!("{} is not empty after the move: {e}", nested.display()))
+}
+
+/// `<chosen>/<name>`, or the first free `-legacy` variant of it.
+///
+/// The suffix goes before the extension so a displaced `notes.txt` does not
+/// turn into `notes.txt-legacy`.
+fn available_destination(chosen: &std::path::Path, name: &std::ffi::OsStr) -> std::path::PathBuf {
+    let direct = chosen.join(name);
+    if !direct.exists() {
+        return direct;
+    }
+
+    let path = std::path::Path::new(name);
+    let stem = path
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_else(|| name.to_string_lossy().into_owned());
+    let extension = path
+        .extension()
+        .map(|extension| extension.to_string_lossy().into_owned());
+    let with_suffix = |suffix: &str| match &extension {
+        Some(extension) => chosen.join(format!("{stem}-{suffix}.{extension}")),
+        None => chosen.join(format!("{stem}-{suffix}")),
+    };
+
+    for index in 0..100 {
+        let candidate = if index == 0 {
+            with_suffix("legacy")
+        } else {
+            with_suffix(&format!("legacy{index}"))
+        };
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    with_suffix(&format!("legacy{}", std::process::id()))
 }
 
 pub(crate) async fn load_fork_account_preferences(
@@ -104,6 +185,45 @@ pub(crate) fn resolve_download_subdirectory(
 mod fork_account_preferences_tests {
     use super::*;
 
+    #[test]
+    fn treats_the_chosen_folder_as_the_download_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let chosen = dir.path().join("CFMS");
+        std::fs::create_dir_all(&chosen).unwrap();
+
+        // Nothing nested yet: the folder the settings page shows is the root.
+        assert_eq!(external_download_root(&chosen), chosen);
+    }
+
+    #[test]
+    fn lifts_a_legacy_nested_mirror_instead_of_nesting_another_level() {
+        let dir = tempfile::tempdir().unwrap();
+        let chosen = dir.path().join("downloads");
+        let mirror = chosen.join("downloads");
+        std::fs::create_dir_all(mirror.join(".git")).unwrap();
+        std::fs::create_dir_all(mirror.join("notes")).unwrap();
+        std::fs::write(mirror.join("notes").join("a.txt"), b"hello").unwrap();
+        // A name already present at the destination must survive untouched.
+        std::fs::write(chosen.join("notes-keep.txt"), b"keep").unwrap();
+        std::fs::write(mirror.join("notes-keep.txt"), b"moved").unwrap();
+
+        assert_eq!(external_download_root(&chosen), chosen);
+        assert!(chosen.join(".git").is_dir());
+        assert_eq!(
+            std::fs::read_to_string(chosen.join("notes").join("a.txt")).unwrap(),
+            "hello"
+        );
+        assert_eq!(
+            std::fs::read_to_string(chosen.join("notes-keep.txt")).unwrap(),
+            "keep"
+        );
+        assert_eq!(
+            std::fs::read_to_string(chosen.join("notes-keep-legacy.txt")).unwrap(),
+            "moved"
+        );
+        assert!(!mirror.exists());
+    }
+
     #[tokio::test]
     async fn uses_account_id_for_external_storage_and_auto_check_preferences() {
         let dir = tempfile::tempdir().unwrap();
@@ -117,12 +237,15 @@ mod fork_account_preferences_tests {
             file_auto_update_enabled: true,
             ..Default::default()
         };
-        cfms_service::user_preferences::save(
+        cfms_service::user_preferences::update(
             dir.path(),
             &cfms_core::get_server_hash(server),
             user_id,
-            Some(&key),
-            &prefs,
+            &key,
+            |stored| {
+                *stored = prefs.clone();
+                Ok(())
+            },
         )
         .unwrap();
         *state.server_address.write().await = Some(server.into());

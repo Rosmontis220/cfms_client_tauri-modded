@@ -1949,7 +1949,15 @@ export function createFileWorkspace() {
       }
 
       const verified = current ? await readLocalDocumentState(current, pathParts) : null;
-      if (verified?.isCurrent) {
+      // A server that publishes no digest (protocol ≤ 31) can never *prove* the
+      // copy matches, so `isCurrent` stays false forever and the download just
+      // written would be refused again on every open. The download that
+      // finished here is the server's current revision, so presence is the
+      // strongest evidence available and is used instead of looping the user
+      // through a warning about a file they can see in the folder.
+      const usableNow = verified?.isCurrent
+        || (outcome === 'completed' && current?.sha256 == null && verified?.existsLocally === true);
+      if (usableNow) {
         const result = await openLocalCopy(true);
         if (result === 'missing') {
           notificationStore.warning(

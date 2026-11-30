@@ -237,9 +237,11 @@ describe('update settings pause controls', () => {
     await fireEvent.click(reset);
 
     await waitFor(() => expect(mocks.setSetting).toHaveBeenCalledWith('update_channel', 'stable'));
-    await waitFor(() => expect(mocks.setSetting).toHaveBeenCalledWith('update_source', 'custom'));
+    await waitFor(() => // This build publishes its own releases: resetting must not point the
+    // updater at the upstream custom build.
+    expect(mocks.setSetting).toHaveBeenCalledWith('update_source', 'modded'));
     expect(mocks.appUpdateState.setChannel).toHaveBeenCalledWith('stable');
-    expect(mocks.appUpdateState.setUpdateSource).toHaveBeenCalledWith('custom');
+    expect(mocks.appUpdateState.setUpdateSource).toHaveBeenCalledWith('modded');
     expect(mocks.appUpdateState.resumeAutomaticChecks).toHaveBeenCalledOnce();
   });
 });

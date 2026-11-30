@@ -298,7 +298,7 @@ pub async fn install_app_update<R: tauri::Runtime>(
 
     let probe_client = update_http_client(update.proxy.as_ref())?;
     let _ = on_event.send(AppUpdateDownloadEvent::Probing {
-        candidates: DESKTOP_UPDATE_MIRRORS.len() + 1,
+        candidates: UPDATE_MIRRORS.len() + 1,
     });
     let candidates = rank_update_download_candidates(&probe_client, &download_url).await;
     if let Some(fastest) = candidates.first() {
@@ -333,17 +333,15 @@ pub async fn install_app_update<R: tauri::Runtime>(
 // installer signature is still verified after the download, and any source
 // that fails to serve the bytes is skipped in favour of the next candidate.
 
-/// Setting key that records whether desktop downloads probe mirrors first.
+/// Setting key that records whether update downloads probe mirrors first.
 pub const UPDATE_MIRROR_SETTING_KEY: &str = "update_mirror_acceleration";
 
-#[cfg(not(target_os = "android"))]
 struct UpdateMirror {
     label: &'static str,
     prefix: &'static str,
 }
 
-#[cfg(not(target_os = "android"))]
-const DESKTOP_UPDATE_MIRRORS: &[UpdateMirror] = &[
+const UPDATE_MIRRORS: &[UpdateMirror] = &[
     UpdateMirror {
         label: "gh-proxy.com",
         prefix: "https://gh-proxy.com/",
@@ -391,14 +389,11 @@ const DESKTOP_UPDATE_MIRRORS: &[UpdateMirror] = &[
 ];
 
 /// How much of the asset each candidate serves while it is being measured.
-#[cfg(not(target_os = "android"))]
 const UPDATE_MIRROR_PROBE_BYTES: u64 = 256 * 1024;
 
 /// Upper bound for one probe; slower mirrors are dropped entirely.
-#[cfg(not(target_os = "android"))]
 const UPDATE_MIRROR_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
 
-#[cfg(not(target_os = "android"))]
 #[derive(Clone)]
 struct UpdateDownloadCandidate {
     label: String,
@@ -407,7 +402,6 @@ struct UpdateDownloadCandidate {
 }
 
 /// Mirrors are opt-out: only an explicit `disabled`-style value turns them off.
-#[cfg(not(target_os = "android"))]
 fn mirror_acceleration_enabled(value: Option<&str>) -> bool {
     !matches!(
         value
@@ -417,13 +411,11 @@ fn mirror_acceleration_enabled(value: Option<&str>) -> bool {
     )
 }
 
-#[cfg(not(target_os = "android"))]
 fn mirror_download_url(mirror: &UpdateMirror, direct: &url::Url) -> Option<url::Url> {
     url::Url::parse(&format!("{}{}", mirror.prefix, direct.as_str())).ok()
 }
 
 /// Measures how fast one source serves the first chunk of the asset.
-#[cfg(not(target_os = "android"))]
 async fn probe_update_source(
     client: &reqwest::Client,
     label: &str,
@@ -475,7 +467,6 @@ async fn probe_update_source(
 }
 
 /// Probes GitHub plus every mirror in parallel and ranks them fastest-first.
-#[cfg(not(target_os = "android"))]
 async fn rank_update_download_candidates(
     client: &reqwest::Client,
     direct: &url::Url,
@@ -486,7 +477,7 @@ async fn rank_update_download_candidates(
         let url = direct.clone();
         probes.spawn(async move { probe_update_source(&client, "GitHub", url).await });
     }
-    for mirror in DESKTOP_UPDATE_MIRRORS {
+    for mirror in UPDATE_MIRRORS {
         let Some(url) = mirror_download_url(mirror, direct) else {
             continue;
         };
@@ -723,34 +714,72 @@ async fn download_mobile_update(
 
     remove_file_if_exists(target_path).await?;
 
-    let mut last_error = None;
-    for attempt in 1..=2 {
-        match download_mobile_update_once(client, update, target_path, on_event).await {
-            Ok(()) => return Ok(()),
-            Err(err) if is_update_digest_error(&err) && attempt < 2 => {
-                tracing::warn!(
-                    "Downloaded Android update failed SHA-256 verification; retrying download"
-                );
-                let _ = remove_file_if_exists(&target_path.with_extension("apk.part")).await;
-                let _ = remove_file_if_exists(target_path).await;
-                last_error = Some(err);
+    // GitHub is frequently unreachable from mainland networks, and a phone has
+    // no desktop proxy to fall back on, so the same mirror pool the desktop
+    // updater probes is used here too. Probing ranks the sources by measured
+    // throughput; a failed source simply hands over to the next one, and a bad
+    // digest counts as a failure rather than being retried from the same host.
+    let direct = url::Url::parse(&update.download_url)
+        .map_err(|e| format!("Invalid Android update URL: {e}"))?;
+    let _ = on_event.send(AppUpdateDownloadEvent::Probing {
+        candidates: UPDATE_MIRRORS.len() + 1,
+    });
+    let mut candidates = rank_update_download_candidates(client, &direct).await;
+    if candidates.is_empty() {
+        tracing::warn!("Mirror probe failed for every source; falling back to GitHub");
+        candidates.push(UpdateDownloadCandidate {
+            label: "GitHub".to_string(),
+            url: direct.clone(),
+            bytes_per_second: 0,
+        });
+        // Probing needs one round trip per source; if the network refuses all
+        // of them, still try every mirror once before giving up.
+        for mirror in UPDATE_MIRRORS {
+            if let Some(url) = mirror_download_url(mirror, &direct) {
+                candidates.push(UpdateDownloadCandidate {
+                    label: mirror.label.to_string(),
+                    url,
+                    bytes_per_second: 0,
+                });
             }
-            Err(err) => return Err(err),
         }
     }
 
-    Err(last_error.unwrap_or_else(|| "Failed to download Android update.".to_string()))
+    let mut failures: Vec<String> = Vec::new();
+    for candidate in candidates {
+        let _ = on_event.send(AppUpdateDownloadEvent::MirrorSelected {
+            mirror: candidate.label.clone(),
+            bytes_per_second: candidate.bytes_per_second,
+        });
+        match download_mobile_update_once(client, update, &candidate.url, target_path, on_event)
+            .await
+        {
+            Ok(()) => return Ok(()),
+            Err(err) => {
+                tracing::warn!("Android update source {} failed: {err}", candidate.label);
+                let _ = remove_file_if_exists(&target_path.with_extension("apk.part")).await;
+                let _ = remove_file_if_exists(target_path).await;
+                failures.push(format!("{}: {err}", candidate.label));
+            }
+        }
+    }
+
+    Err(format!(
+        "Failed to download Android update from every source: {}",
+        failures.join("; ")
+    ))
 }
 
 #[cfg(target_os = "android")]
 async fn download_mobile_update_once(
     client: &reqwest::Client,
     update: &MobileAppUpdate,
+    url: &url::Url,
     target_path: &std::path::Path,
     on_event: &Channel<AppUpdateDownloadEvent>,
 ) -> Result<(), String> {
     let mut response = client
-        .get(&update.download_url)
+        .get(url.as_str())
         .header(reqwest::header::USER_AGENT, UPDATE_USER_AGENT)
         .send()
         .await
@@ -1538,7 +1567,7 @@ mod update_mirror_tests {
     fn every_mirror_prefix_accepts_a_release_url() {
         let direct =
             url::Url::parse("https://github.com/o/r/releases/download/v1/app.msi").unwrap();
-        for mirror in DESKTOP_UPDATE_MIRRORS {
+        for mirror in UPDATE_MIRRORS {
             assert!(
                 mirror_download_url(mirror, &direct).is_some(),
                 "{} produced an invalid URL",
