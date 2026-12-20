@@ -1,7 +1,9 @@
 name: Modded Build
 
 # Builds the modded client (Windows portable, Linux packages, Android APK) without
-# the upstream code-signing secrets. Trigger it manually or push a `modded-*` tag.
+# the upstream code-signing secrets. Every push to `modded` builds the three
+# platforms and uploads them as workflow artifacts; a `modded-*` tag or a manual
+# run with `create_release` also publishes them as a GitHub Release.
 #
 # Why a separate workflow instead of release.yml:
 #   * release.yml only accepts `v*` tags and needs Windows EV signing, Tauri updater
@@ -26,6 +28,8 @@ on:
         type: boolean
         default: true
   push:
+    branches:
+      - modded
     tags:
       - "modded-*"
 
@@ -35,8 +39,10 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   NDK_VERSION: "29.0.14206865"
-  # `github.event.inputs` is empty for tag pushes, so fall back to the tag name.
-  BUILD_LABEL: ${{ github.event.inputs.label || github.ref_name }}
+  # `github.event.inputs` is empty outside dispatch, so fall back to the tag
+  # name, and to a branch/run label for ordinary pushes to `modded` (artifacts
+  # only — those runs never publish a release).
+  BUILD_LABEL: ${{ github.event.inputs.label || (github.ref_type == 'tag' && github.ref_name) || format('{0}-{1}', github.ref_name, github.run_number) }}
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -287,7 +293,9 @@ jobs:
       - build-windows
       - build-linux
       - build-android
-    if: ${{ github.event_name == 'push' || inputs.create_release }}
+    # Tag pushes release; branch pushes (`modded`) only keep artifacts so an
+    # ordinary commit never moves the tag `modded-v*` or the latest release.
+    if: ${{ github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.create_release) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
